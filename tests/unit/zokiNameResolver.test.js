@@ -90,3 +90,17 @@ test('a class roster is a browser-side read: offered, kept for the browser, and 
   const empty = await runZokiAction(card, { schoolId: 's1', manager: true, actor: { uid: 'boss' } }, { listClassStudents: async () => [] });
   assert.match(empty.text, /לא מצאתי כיתות בשכבה/u);
 });
+
+test('a class is found by its grade and homeroom teacher', async () => {
+  const { matchClassByWords } = await import('../../src/services/zokiNameResolver.js');
+  const staff = [{ id: 'd', label: 'דגנית לוי' }, { id: 's', label: 'שרון כהן' }];
+  const classes = [
+    { id: 'c9', label: 'ט׳ מבואות', data: { gradeLevel: 'ט׳', teacherId: 'd' } },
+    { id: 'c10', label: 'י׳ 1', data: { gradeLevel: 'י׳', teacherId: 'd' } },
+    { id: 'c11', label: 'י״א 1', data: { gradeLevel: 'י״א', teacherId: 's' } },
+  ];
+  assert.equal(matchClassByWords(classes, staff, 'הכיתה של שרון').item.id, 'c11');
+  assert.equal(matchClassByWords(classes, staff, 'ט של דגנית').item.id, 'c9');
+  assert.equal(matchClassByWords(classes, staff, 'יא').item.id, 'c11');
+  assert.equal(matchClassByWords(classes, staff, 'הכיתה של דגנית').error, 'many');
+});

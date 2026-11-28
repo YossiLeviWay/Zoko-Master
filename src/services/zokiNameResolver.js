@@ -29,6 +29,22 @@ export function matchByName(list, name) {
   return { error: 'many', options: pool.slice(0, 6).map(row => row.item.label) };
 }
 
+// "הכיתה של דגנית", "ט׳ של דגנית", "י״א": a class is also known by its grade and by its homeroom teacher.
+const CLASS_NOISE = new Set(['של', 'כיתה', 'הכיתה', 'כיתת', 'שכבה', 'שכבת', 'המחנך', 'המחנכת', 'מחנך', 'מחנכת', 'את', 'עם']);
+const words = value => String(value || '').toLocaleLowerCase('he').replace(/["'`׳״’‘“”]/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+export function matchClassByWords(classes, staff, name) {
+  const wanted = words(name).filter(word => !CLASS_NOISE.has(word));
+  if (!wanted.length) return { error: 'missing' };
+  const teacher = id => staff.find(person => person.id === id)?.label || '';
+  const pool = classes.filter(item => {
+    const bag = new Set([...words(item.label), ...words(item.data?.gradeLevel), ...words(teacher(item.data?.teacherId))]);
+    return wanted.every(word => bag.has(word));
+  });
+  if (pool.length === 1) return { item: pool[0] };
+  if (!pool.length) return { error: 'none' };
+  return { error: 'many', options: pool.slice(0, 6).map(item => [item.label, teacher(item.data?.teacherId)].filter(Boolean).join(' – ')) };
+}
+
 function explain(kind, name, result) {
   const what = KIND_LABEL[kind] || 'רשומה';
   if (result.error === 'many') return `יש כמה התאמות ל„${name}” (${what}): ${result.options.join(', ')}. כתבו את השם המלא ואנסה שוב.`;
@@ -104,7 +120,11 @@ export async function resolveZokiProposal(proposal, { schoolId }, loaders) {
     const records = await list(kind);
     const byId = given && records.find(item => item.id === given);
     // The model sometimes puts the name in the id field: treat an unknown id as a name.
-    const result = byId ? { item: byId } : matchByName(records, name || given);
+    let result = byId ? { item: byId } : matchByName(records, name || given);
+    if (result.error && kind === 'classes') {
+      const byWords = matchClassByWords(records, await list('staff').catch(() => []), name || given);
+      if (!byWords.error || byWords.error === 'many') result = byWords;
+    }
     if (result.error) return { error: explain(kind, name || given, result) };
     input[idKey] = result.item.id;
     labels[result.item.id] = result.item.label;
