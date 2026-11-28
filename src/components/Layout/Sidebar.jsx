@@ -2,6 +2,7 @@ import { useSharedFiles } from '../../hooks/useSharedFiles';
 import { useState, useEffect, useRef } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import ChangePasswordModal from '../Auth/ChangePasswordModal';
 import { db } from '../../firebase';
 import {
   collection,
@@ -24,6 +25,7 @@ import {
   Sparkles,
   Settings,
   LogOut,
+  KeyRound,
   ChevronRight,
   ChevronLeft,
   School,
@@ -119,6 +121,7 @@ export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(isMobile);
   const [showMore, setShowMore] = useState(() => NAV_ITEMS.some(item => !item.primary && item.path === window.location.hash.slice(1)));
   const { logout, userData, currentUser, selectedSchool, isPending, isPrincipal, isGlobalAdmin, isPlatformAdmin } = useAuth();
+  const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -441,6 +444,11 @@ export default function Sidebar() {
             </div>
           </div>
         )}
+        <button className="sidebar-link" onClick={() => setShowPassword(true)} title="שינוי סיסמה">
+          <KeyRound size={20} />
+          {!collapsed && <span>שינוי סיסמה</span>}
+        </button>
+        {showPassword && <ChangePasswordModal onClose={() => setShowPassword(false)} />}
         <button className="sidebar-link sidebar-logout" onClick={handleLogout} title="יציאה">
           <LogOut size={20} />
           {!collapsed && <span>יציאה</span>}
