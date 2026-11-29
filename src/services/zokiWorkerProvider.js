@@ -2,7 +2,7 @@
 // The browser sends the conversation plus vetted regulation/milestone text. The Worker adds the
 // institutional knowledge the user may see and may return an action PROPOSAL, which only enters the
 // existing approval flow; nothing is executed from here.
-import { proposalFromReply } from '../utils/zokiActions.js';
+import { proposalFromReply, proposalsFromReply } from '../utils/zokiActions.js';
 import { PROPOSAL_LINE } from '../../worker/src/zokiToolRound.js';
 import { replyWithStoredMemory, teachingNote } from '../../worker/src/zokiTurn.js';
 
@@ -51,6 +51,8 @@ export class WorkerZokiProvider {
     const settled = settleWorkerTurn({ reply, proposals });
     const earlier = [...(input.history || [])].reverse().find(item => item.role === 'user')?.text || '';
     const clientAction = clientActionFromProposals(input.question, settled.proposals, earlier);
+    // A list of topics comes back as several proposals: each one gets its own confirm card.
+    const clientActions = proposalsFromReply(input.question, settled.proposals, earlier);
     const task = clientAction ? null : settled.proposals.find(item => item?.tool === 'create_task' && item.input?.title);
     const note = teachingNote(input.question);
     return {
@@ -60,6 +62,7 @@ export class WorkerZokiProvider {
       actionTargetType: 'none', actionTargetLabel: '', staffRoleDraft: null,
       taskDraft: task ? { title: task.input.title.slice(0, 180), dueDate: /^\d{4}-\d{2}-\d{2}$/u.test(task.input.dueDate || '') ? task.input.dueDate : '', teamName: '', memberNames: [] } : null,
       clientAction,
+      clientActions: clientActions.length > 1 ? clientActions : (clientAction ? [clientAction] : []),
       sourceIds: [],
       // "Remember that ..." is kept as this user's own memory (the existing memory layer checks it and honours the learning switch).
       memoryMutations: note ? [{ operation: 'upsert', type: 'preference', content: note, sourceIds: ['user'] }] : [],

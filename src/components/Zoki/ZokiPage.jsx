@@ -121,6 +121,8 @@ function ScopedZokiPage({ embedded = false, onMinimize = () => undefined }) {
   const [taskActionResult, setTaskActionResult] = useState(null);
   const endRef = useRef(null);
   const messagesRef = useRef(null);
+  const latestMessages = useRef([]);
+  useEffect(() => { latestMessages.current = messages; }, [messages]);
   const [showHistoryJump, setShowHistoryJump] = useState(false);
   const { schoolContext: taskAssistantSchoolContext } = useTaskAssistantContext();
   const { permissions, schoolWidePermissions, permissionScopes, loading: permissionsLoading } = usePermissions();
@@ -388,6 +390,14 @@ function ScopedZokiPage({ embedded = false, onMinimize = () => undefined }) {
     });
   }
 
+  // Confirms every card of one answer that is still waiting, one after the other.
+  async function confirmBatch(ids) {
+    for (const messageId of ids) {
+      const message = latestMessages.current.find(item => item.id === messageId);
+      if (message?.clientAction?.allowed && !['executed', 'executing', 'cancelled'].includes(message.actionStatus)) await confirmClientAction(message);
+    }
+  }
+
   function continueTaskWorkflow(message, assignRole = false) {
     const staffId = message.actionProposal?.selectedStaffId;
     if (!staffId) return;
@@ -461,25 +471,32 @@ function ScopedZokiPage({ embedded = false, onMinimize = () => undefined }) {
         return;
       }
       // Names in the proposal (a class, a person, a task) become record ids here, so nobody is asked for an id.
-      let clientAction = null;
-      let unresolved = '';
+      const proposed = result.clientActions?.length ? result.clientActions : (result.clientAction ? [result.clientAction] : []);
+      const cards = [];
+      const problems = [];
       let localList = '';
-      if (result.clientAction) {
-        const resolved = await resolveZokiProposal(result.clientAction, { schoolId }).catch(() => ({ error: 'לא הצלחתי לקרוא את הרשומות כדי לזהות את השם. נסו שוב.' }));
-        if (resolved.error) unresolved = resolved.error;
-        else clientAction = labelCard(prepareZokiAction(resolved.proposal, { permissions, manager: canManage, actorId: currentUser.uid }), resolved.labels);
+      for (const proposal of proposed) {
+        const resolved = await resolveZokiProposal(proposal, { schoolId }).catch(() => ({ error: 'לא הצלחתי לקרוא את הרשומות כדי לזהות את השם. נסו שוב.' }));
+        if (resolved.error) { problems.push(proposed.length > 1 && proposal.input?.title ? `${proposal.input.title}: ${resolved.error}` : resolved.error); continue; }
+        const card = labelCard(prepareZokiAction(resolved.proposal, { permissions, manager: canManage, actorId: currentUser.uid }), resolved.labels);
         // A list is read and shown right away, in the browser only. It is kept out of what is sent to the model.
-        if (clientAction?.allowed && clientAction.tool === 'list_class_students') {
-          const outcome = await runZokiAction(clientAction, { schoolId, manager: canManage, actor: { uid: currentUser.uid, fullName: userData?.fullName || '' } });
+        if (card?.allowed && card.tool === 'list_class_students') {
+          const outcome = await runZokiAction(card, { schoolId, manager: canManage, actor: { uid: currentUser.uid, fullName: userData?.fullName || '' } });
           localList = outcome.text;
-          clientAction = null;
+          continue;
         }
-        if (activeConversation.current !== submittedConversation || conversationGeneration.current !== submittedGeneration) return;
+        cards.push(card);
       }
+      if (activeConversation.current !== submittedConversation || conversationGeneration.current !== submittedGeneration) return;
+      const stamp = Date.now();
+      const memoryNote = result.memoryStatus === 'saved' ? '\n\nנשמר עדכון בזיכרון האישי. אפשר לערוך או למחוק אותו ב״הזיכרון שלי״.' : result.memoryStatus === 'failed' ? '\n\nעדכון הזיכרון לא נשמר; התשובה זמינה.' : '';
+      const many = cards.length > 1;
+      const lead = localList || (problems.length && !cards.length ? problems.join('\n') : [many ? `הכנתי ${cards.length} כרטיסים, אחד לכל נושא. אפשר לאשר כל אחד בנפרד או את כולם יחד.` : result.answer, ...problems].filter(Boolean).join('\n'));
+      const batchIds = many ? cards.map((_, index) => `zoki_${stamp}_${index}`) : [];
       setMessages(previous => [...previous, {
-        id: `zoki_${Date.now()}`, role: 'zoki', localOnly: Boolean(localList), text: (localList || unresolved || result.answer) + (result.memoryStatus === 'saved' ? '\n\nנשמר עדכון בזיכרון האישי. אפשר לערוך או למחוק אותו ב״הזיכרון שלי״.' : result.memoryStatus === 'failed' ? '\n\nעדכון הזיכרון לא נשמר; התשובה זמינה.' : ''),
-        sources: result.sources || [], followUpQuestion: '', actionProposal: null, clientAction,
-      }]);
+        id: many ? `zoki_${stamp}` : `zoki_${stamp}_0`, role: 'zoki', localOnly: Boolean(localList), text: lead + memoryNote,
+        sources: result.sources || [], followUpQuestion: '', actionProposal: null, clientAction: many ? null : cards[0] || null, batchIds,
+      }, ...(many ? cards.map((card, index) => ({ id: batchIds[index], role: 'zoki', text: '', sources: [], followUpQuestion: '', actionProposal: null, clientAction: card })) : [])]);
     } catch (error) {
       if (activeConversation.current !== submittedConversation || conversationGeneration.current !== submittedGeneration) return;
       if (isWorkerNetworkError(error)) {
@@ -1167,6 +1184,7 @@ function ScopedZokiPage({ embedded = false, onMinimize = () => undefined }) {
             <div>{message.localNote && <p className="zoki-offline-note">{message.localNote}</p>}{['assistant', 'zoki'].includes(message.role) ? <ZokiText text={message.text} sources={message.sources} /> : <p>{message.text}</p>}{message.followUpQuestion && <button type="button" className="zoki-follow-up" onClick={() => setQuestion(message.followUpQuestion)}>{message.followUpQuestion}</button>}
               {message.error && message.retryQuestion && <div><button type="button" className="btn btn-link" disabled={loading} onClick={() => submitQuestion(message.retryQuestion)}>ניסיון נוסף עם AI</button><button type="button" className="btn btn-link" disabled={loading} onClick={() => searchLocally(message.retryQuestion)}>חיפוש מקומי ללא AI</button></div>}
               {message.error && <small className="zoki-error-detail" dir="ltr">{message.debug || visibleWorkerDiagnostic(message)}</small>}
+              {message.batchIds?.length > 1 && messages.some(item => message.batchIds.includes(item.id) && item.clientAction?.allowed && !['executed', 'executing', 'cancelled'].includes(item.actionStatus)) && <footer className="zoki-batch-actions"><button type="button" className="btn btn-primary btn-sm" onClick={() => confirmBatch(message.batchIds)}><CheckCircle2 size={14} /> אישור ושמירת הכול</button></footer>}
               {message.clientAction && <section className={`zoki-inline-action ${message.actionStatus === 'executed' ? 'is-complete' : ''}`}><header><ShieldCheck size={14} /><strong>{message.actionStatus === 'executed' ? (message.clientAction.write ? 'נשמר' : 'הנתונים') : 'אישור לפני שמירה'}</strong></header>{message.clientAction.lines.map(line => <p key={line}>{line}</p>)}{message.clientAction.resultText && <p>{message.clientAction.resultText}</p>}{message.actionStatus !== 'executed' && message.actionStatus !== 'cancelled' && message.clientAction.allowed && <footer><button type="button" disabled={message.actionStatus === 'executing'} onClick={() => confirmClientAction(message)}><CheckCircle2 size={14} /> {message.actionStatus === 'executing' ? 'מבצע…' : message.clientAction.write ? 'אישור ושמירה' : 'הצגת הנתונים'}</button><button type="button" disabled={message.actionStatus === 'executing'} onClick={() => patchMessage(message.id, { actionStatus: 'cancelled' })}>ביטול</button></footer>}{message.actionStatus === 'executed' && message.clientAction.undo && <footer><button type="button" onClick={() => confirmClientAction(message, true)}>ביטול פעולה</button></footer>}{message.actionStatus === 'cancelled' && <small>הפעולה בוטלה ולא נשמר שינוי.</small>}{message.actionError && <small className="is-error">{message.actionError}</small>}</section>}
               {message.actionProposal?.type === 'staff_job_title' && <section className="zoki-inline-action"><header><ShieldCheck size={14}/><strong>{message.actionStatus === 'executed' ? 'התפקיד עודכן' : 'הצעה לעדכון תפקיד'}</strong></header><p>{message.actionProposal.fullName}</p><small>התפקיד הנוכחי: {message.actionProposal.expectedTitle || 'לא הוגדר'}</small><label>התפקיד החדש<input aria-label="התפקיד החדש" maxLength={160} value={message.actionProposal.jobTitle} disabled={['executing','executed','cancelled'].includes(message.actionStatus)} onChange={event => patchMessage(message.id, { actionProposal: { ...message.actionProposal, jobTitle: event.target.value, requestId: crypto.randomUUID() } })}/></label><small>העדכון חל במוסד הנוכחי. הרשאות הגישה אינן משתנות.</small>{!['executed','cancelled'].includes(message.actionStatus) && <footer><button disabled={message.actionStatus === 'executing' || !message.actionProposal.jobTitle.trim()} onClick={() => confirmStaffJobTitle(message)}>{message.actionStatus === 'executing' ? 'שומר…' : 'אישור ושמירת התפקיד'}</button><button disabled={message.actionStatus === 'executing'} onClick={() => patchMessage(message.id, { actionStatus: 'cancelled' })}>ביטול</button></footer>}{message.actionError && <p role="alert">{message.actionError}</p>}</section>}
               {message.actionProposal?.type === 'task_role_selection' && <section className="zoki-inline-action zoki-role-selection"><header><ShieldCheck size={14} /><strong>בחירת אחראי למשימה</strong></header><label>איש צוות<select value={message.actionProposal.selectedStaffId || ''} onChange={event => patchMessage(message.id, { actionProposal: { ...message.actionProposal, selectedStaffId: event.target.value } })}><option value="">בחרו איש צוות</option>{(message.actionProposal.options || []).map(option => <option key={option.id} value={option.id}>{option.name}{option.jobTitle ? ` — ${option.jobTitle}` : ''}</option>)}</select></label><footer><button type="button" disabled={!message.actionProposal.selectedStaffId || message.actionStatus === 'executing'} onClick={() => continueTaskWorkflow(message, false)}><CheckCircle2 size={14} /> למשימה הזו בלבד</button>{message.actionProposal.canAssignRole && <button type="button" disabled={!message.actionProposal.selectedStaffId || message.actionStatus === 'executing'} onClick={() => continueTaskWorkflow(message, true)}>שייך לתפקיד והמשך</button>}{message.actionProposal.roleMissing && <button type="button" onClick={() => navigate('/staff')}>פתיחת ניהול הסגל</button>}</footer></section>}

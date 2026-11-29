@@ -3,7 +3,7 @@
 // the browser, which reads the school's records with the user's own permissions, turns the name into the id.
 export const NAME_FIELDS = Object.freeze({
   classId: 'className', taskId: 'taskTitle', assigneeId: 'assigneeName', ownerId: 'ownerName', teamId: 'teamName',
-  userId: 'staffName', teacherId: 'teacherName', studentId: 'studentName', memberIds: 'memberNames', statusId: 'statusLabel', fileId: 'className',
+  userId: 'staffName', teacherId: 'teacherName', studentId: 'studentName', memberIds: 'memberNames', informIds: 'informNames', statusId: 'statusLabel', fileId: 'className',
 });
 const NAME_HINT = ' אפשר לזהות לפי שם (שדות שמסתיימים ב־Name / Title / Label) במקום מזהה. אין לבקש מהמשתמש מזהה.';
 function withNames(tools) {
@@ -11,14 +11,14 @@ function withNames(tools) {
     const twins = Object.keys(spec.properties).filter(key => NAME_FIELDS[key]);
     if (!twins.length) return [name, spec];
     const properties = { ...spec.properties };
-    for (const key of twins) properties[NAME_FIELDS[key]] ||= key === 'memberIds' ? { type: 'array', items: { type: 'string' } } : { type: 'string' };
+    for (const key of twins) properties[NAME_FIELDS[key]] ||= ['memberIds', 'informIds'].includes(key) ? { type: 'array', items: { type: 'string' } } : { type: 'string' };
     return [name, { ...spec, description: spec.description + NAME_HINT, properties, required: (spec.required || []).filter(key => !NAME_FIELDS[key]) }];
   }));
 }
 
 export const V1_TOOLS = Object.freeze(withNames({
   create_personal_task: { write: true, keys: ['tasks.create'], description: 'הצע משימה אישית. לא שומר כלום.', properties: { title: { type: 'string' }, dueDate: { type: 'string' }, description: { type: 'string' } }, required: ['title'] },
-  create_school_task: { write: true, keys: ['tasks.create'], description: 'הצע משימת מוסד לאדם אחד או לצוות. לא שומר כלום.', properties: { title: { type: 'string' }, dueDate: { type: 'string' }, description: { type: 'string' }, assigneeId: { type: 'string' }, teamId: { type: 'string' } }, required: ['title'] },
+  create_school_task: { write: true, keys: ['tasks.create'], description: 'הצע משימת מוסד אחת לאדם אחד או לצוות. לא שומר כלום. לכמה נושאים קרא לכלי פעם אחת לכל נושא. description: כל הפרטים שהמשתמש כתב על הנושא, בלי לקצר. informNames: אנשי צוות נוספים מרשימת הסגל שתפקידם או כיתתם נוגעים למשימה וכדאי שיראו אותה.', properties: { title: { type: 'string' }, dueDate: { type: 'string' }, description: { type: 'string' }, assigneeId: { type: 'string' }, teamId: { type: 'string' }, informIds: { type: 'array', items: { type: 'string' } } }, required: ['title'] },
   update_task_fields: { write: true, keys: ['tasks.editAll', 'tasks.create'], description: 'הצע עדכון כותרת, תיאור או תאריך של משימה אחת.', properties: { taskId: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, dueDate: { type: 'string' } }, required: ['taskId'] },
   set_task_status: { write: true, keys: ['tasks.editAll', 'tasks.viewOwn'], description: 'הצע שינוי סטטוס של משימה אחת.', properties: { taskId: { type: 'string' }, status: { type: 'string', enum: ['todo', 'in_progress', 'done'] } }, required: ['taskId', 'status'] },
   set_task_assignee: { write: true, keys: ['tasks.assign'], description: 'הצע שיוך אחראי אחד למשימה.', properties: { taskId: { type: 'string' }, assigneeId: { type: 'string' }, assigned: { type: 'boolean' } }, required: ['taskId', 'assigneeId'] },
@@ -42,8 +42,11 @@ export const V1_TOOLS = Object.freeze(withNames({
   set_dashboard_layout: { write: true, keys: ['tasks.viewOwn'], description: 'הצע שינוי סידור הדשבורד של המשתמש עצמו בלבד: הוספה, הסרה, הזזה או גודל.', properties: { op: { type: 'string', enum: ['add', 'remove', 'move', 'resize'] }, type: { type: 'string' }, path: { type: 'string' }, size: { type: 'string', enum: ['half', 'full'] }, index: { type: 'number' }, direction: { type: 'string', enum: ['up', 'down'] } }, required: ['op'] },
 }));
 
-const WRITE_ASK = /(?:סמן|עדכן|עדכני|צור|צרי|הוסף|הוסיפי|תעד|תעדי|שנה|שני|קבע|קבעי|הכן|הכיני|פתח|פתחי|רשום|רשמי|ערוך|ערכי|תיצור|תפתח|\bcreate\b|\badd\b|\bupdate\b)/iu;
+const WRITE_ASK = /(?:סמן|עדכן|עדכני|צור|צרי|הוסף|הוסיפי|תעד|תעדי|שנה|שני|קבע|קבעי|הכן|הכיני|פתח|פתחי|רשום|רשמי|ערוך|ערכי|תיצור|תפתח|תסדר|סדר |תכין|תוסיף|תעדכן|תקבע|תרשום|תחלק|חלק |שבץ|תשבץ|\bcreate\b|\badd\b|\bupdate\b)/iu;
 const READ_ASK = /(?:מה |מי |איך |סכם|סכמי|הצג|הראה|כמה |נוכחות|אירוע|גאנט|לוח|מקרא|רשימ|תלמיד|כיתה|כיתות|שכב)/u;
+
+export const BATCH_LIMIT = 12;
+const BATCH_TOOLS = new Set(['create_personal_task', 'create_school_task', 'create_calendar_event', 'create_follow_up']);
 
 // A tool call is kept only when the person asked for it. Text inside a file or a task is not a request.
 // `earlierText` is the user's previous message: an answer to Zoki's clarifying question
@@ -52,11 +55,13 @@ export function guardProposals(userText, proposals = [], earlierText = '') {
   const text = String(userText || '');
   const write = WRITE_ASK.test(text) || WRITE_ASK.test(String(earlierText || ''));
   const read = write || READ_ASK.test(text);
-  return proposals.filter(item => {
+  const kept = proposals.filter(item => {
     const spec = V1_TOOLS[item?.tool];
     if (!spec) return false;
     return spec.write ? write : read;
-  }).slice(0, 1);
+  });
+  // A list of topics becomes one card per topic; anything else stays a single action.
+  return kept.every(item => BATCH_TOOLS.has(item.tool)) ? kept.slice(0, BATCH_LIMIT) : kept.slice(0, 1);
 }
 
 export function v1ToolsFor(heldKeys = []) {

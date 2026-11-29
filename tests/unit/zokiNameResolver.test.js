@@ -104,3 +104,19 @@ test('a class is found by its grade and homeroom teacher', async () => {
   assert.equal(matchClassByWords(classes, staff, 'יא').item.id, 'c11');
   assert.equal(matchClassByWords(classes, staff, 'הכיתה של דגנית').error, 'many');
 });
+
+test('a list of topics keeps one proposal per topic, and people to inform are resolved by name', async () => {
+  const many = Array.from({ length: 4 }, (_, index) => ({ tool: 'create_school_task', input: { title: `נושא ${index}` } }));
+  assert.equal(guardProposals('תסדר אותם למשימות', many).length, 4);
+  assert.equal(guardProposals('תסדר אותם', [...many, { tool: 'update_class', input: {} }]).length, 1);
+  assert.equal(guardProposals('מה שלומך', many).length, 0);
+  const staff = [{ id: 'u1', label: 'דגנית בן חיים', data: {} }, { id: 'u2', label: 'שרון כהן', data: {} }];
+  const resolved = await resolveZokiProposal({ tool: 'create_school_task', input: { title: 'גיוס תלמידים', assigneeName: 'דגנית', informNames: ['שרון כהן', 'לא קיים'] } }, { schoolId: 's' }, { staff: async () => staff });
+  assert.equal(resolved.proposal.input.assigneeId, 'u1');
+  assert.deepEqual(resolved.proposal.input.informIds, ['u2']);
+  const card = labelCard(prepareZokiAction({ ...resolved.proposal, input: { ...resolved.proposal.input, description: 'כל הפרטים' } }, { permissions: {}, manager: true, actorId: 'me' }), resolved.labels);
+  assert.ok(card.allowed);
+  assert.ok(card.lines.some(line => line.includes('שרון כהן')));
+  assert.ok(card.lines.some(line => line.includes('כל הפרטים')));
+  releaseActionWrite('s', 'me', card.requestId);
+});

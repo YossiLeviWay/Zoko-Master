@@ -24,8 +24,9 @@ const SPECS = {
   create_school_task: spec(['tasks.create'], true, input => {
     const title = text(input.title, 180);
     if (title.length < 2) return { error: 'חסרה כותרת למשימה.' };
-    return { value: { title, dueDate: day(input.dueDate), description: text(input.description, 2000), assigneeId: id(input.assigneeId), teamId: id(input.teamId) } };
-  }, fields => [`משימת מוסד: ${fields.title}`, fields.assigneeId && `אחראי: ${fields.assigneeId}`, fields.teamId && `צוות: ${fields.teamId}`, fields.dueDate && `תאריך: ${fields.dueDate}`]),
+    const assigneeId = id(input.assigneeId);
+    return { value: { title, dueDate: day(input.dueDate), description: text(input.description, 2000), assigneeId, teamId: id(input.teamId), informIds: ids(input.informIds).filter(item => item !== assigneeId).slice(0, 10) } };
+  }, fields => [`משימת מוסד: ${fields.title}`, fields.assigneeId && `אחראי: ${fields.assigneeId}`, fields.teamId && `צוות: ${fields.teamId}`, fields.informIds?.length && `יראו את המשימה גם: ${fields.informIds.join(', ')}`, fields.dueDate && `תאריך: ${fields.dueDate}`, fields.description && `פרטים: ${fields.description}`]),
   update_task_fields: spec(['tasks.editAll', 'tasks.create'], true, input => {
     const taskId = id(input.taskId);
     if (!taskId) return { error: 'חסר מזהה משימה.' };
@@ -196,6 +197,10 @@ export function prepareZokiAction(proposal, { permissions = {}, manager = false,
     fields: parsed.value,
     requestId: requestKey(tool, parsed.value),
   };
+}
+
+export function proposalsFromReply(userText, proposals = [], earlierText = '') {
+  return guardProposals(userText, proposals, earlierText);
 }
 
 export function proposalFromReply(userText, proposals = [], earlierText = '') {

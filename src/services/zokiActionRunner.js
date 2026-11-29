@@ -179,7 +179,7 @@ async function perform(card, context, io) {
       title: fields.title, dueDate: fields.dueDate, status: fields.status, tags: ['מעקב'],
       description: [`מקור: ${fields.sourceType} ${fields.sourceId}`, fields.nextStep && `הצעד הבא: ${fields.nextStep}`, fields.notes].filter(Boolean).join('\n'),
       assigneeIds: fields.ownerId ? [fields.ownerId] : [], scope: fields.ownerId ? 'assigned' : 'personal',
-    } : { title: fields.title, dueDate: fields.dueDate, description: fields.description, assigneeIds: fields.assigneeId ? [fields.assigneeId] : [], teamId: fields.teamId, scope: fields.assigneeId ? 'assigned' : 'team' };
+    } : { title: fields.title, dueDate: fields.dueDate, description: fields.description, assigneeIds: fields.assigneeId ? [fields.assigneeId] : [], teamId: fields.teamId, informedIds: fields.informIds || [], scope: fields.assigneeId ? 'assigned' : 'team' };
     const created = fields.ownerId || fields.assigneeId
       ? await io.createOrganizationTask({ db: io.db, schoolId, user: actor, input })
       : await io.createPersonalTask({ db: io.db, schoolId, user: actor, input: { ...input, description: input.description }, requestId: card.requestId });

@@ -4,7 +4,7 @@ import { NAME_FIELDS } from '../../worker/src/zokiActionTools.js';
 
 const KIND = {
   classId: 'classes', taskId: 'tasks', assigneeId: 'staff', ownerId: 'staff', userId: 'staff', teacherId: 'staff',
-  teamId: 'teams', studentId: 'students', memberIds: 'staff',
+  teamId: 'teams', studentId: 'students', memberIds: 'staff', informIds: 'staff',
 };
 const KIND_LABEL = { classes: 'כיתה', tasks: 'משימה', staff: 'איש צוות', teams: 'צוות', students: 'תלמיד/ה' };
 
@@ -98,18 +98,20 @@ export async function resolveZokiProposal(proposal, { schoolId }, loaders) {
 
   for (const [idKey, kind] of Object.entries(KIND)) {
     const nameKey = NAME_FIELDS[idKey];
-    if (idKey === 'memberIds') {
-      const names = [...(Array.isArray(input.memberNames) ? input.memberNames : []), ...(Array.isArray(input.memberIds) ? input.memberIds : [])].filter(Boolean);
+    if (idKey === 'memberIds' || idKey === 'informIds') {
+      const names = [...(Array.isArray(input[nameKey]) ? input[nameKey] : []), ...(Array.isArray(input[idKey]) ? input[idKey] : [])].filter(Boolean);
       if (!names.length) continue;
       const people = await list(kind);
       const found = [];
       for (const name of names) {
         const byId = people.find(item => item.id === name);
         const result = byId ? { item: byId } : matchByName(people, name);
+        // People to keep in the loop are a suggestion: a name that is not found is dropped, not an error.
+        if (result.error && idKey === 'informIds') continue;
         if (result.error) return { error: explain(kind, name, result) };
         found.push(result.item.id); labels[result.item.id] = result.item.label;
       }
-      input.memberIds = [...new Set(found)];
+      input[idKey] = [...new Set(found)];
       continue;
     }
     const given = String(input[idKey] || '').trim();
