@@ -42,7 +42,7 @@ export const V1_TOOLS = Object.freeze(withNames({
   set_dashboard_layout: { write: true, keys: ['tasks.viewOwn'], description: 'הצע שינוי סידור הדשבורד של המשתמש עצמו בלבד: הוספה, הסרה, הזזה או גודל.', properties: { op: { type: 'string', enum: ['add', 'remove', 'move', 'resize'] }, type: { type: 'string' }, path: { type: 'string' }, size: { type: 'string', enum: ['half', 'full'] }, index: { type: 'number' }, direction: { type: 'string', enum: ['up', 'down'] } }, required: ['op'] },
 }));
 
-const WRITE_ASK = /(?:סמן|עדכן|עדכני|צור|צרי|הוסף|הוסיפי|תעד|תעדי|שנה|שני|קבע|קבעי|הכן|הכיני|פתח|פתחי|רשום|רשמי|ערוך|ערכי|תיצור|תפתח|תסדר|סדר |תכין|תוסיף|תעדכן|תקבע|תרשום|תחלק|חלק |שבץ|תשבץ|\bcreate\b|\badd\b|\bupdate\b)/iu;
+const WRITE_ASK = /(?:סמן|עדכן|עדכני|צור|צרי|הוסף|הוסיפי|תעד|תעדי|שנה|שני|קבע|קבעי|הכן|הכיני|פתח|פתחי|רשום|רשמי|ערוך|ערכי|תיצור|תפתח|תסדר|סדר |תכין|תוסיף|תעדכן|תקבע|תרשום|תחלק|חלק |שבץ|תשבץ|תגדיר|הגדר|להגדיר|תחליף|החלף|להחליף|העבר|תעביר|להעביר|מחק|תמחק|למחוק|שייך|תשייך|לשייך|תקן|תתקן|לתקן|הכנס|תכניס|להכניס|לעדכן|לשנות|להוסיף|ליצור|לקבוע|לסמן|\bcreate\b|\badd\b|\bupdate\b)/iu;
 const READ_ASK = /(?:מה |מי |איך |סכם|סכמי|הצג|הראה|כמה |נוכחות|אירוע|גאנט|לוח|מקרא|רשימ|תלמיד|כיתה|כיתות|שכב)/u;
 
 export const BATCH_LIMIT = 12;

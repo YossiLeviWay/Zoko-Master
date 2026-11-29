@@ -29,20 +29,33 @@ export function matchByName(list, name) {
   return { error: 'many', options: pool.slice(0, 6).map(row => row.item.label) };
 }
 
-// "הכיתה של דגנית", "ט׳ של דגנית", "י״א": a class is also known by its grade and by its homeroom teacher.
-const CLASS_NOISE = new Set(['של', 'כיתה', 'הכיתה', 'כיתת', 'שכבה', 'שכבת', 'המחנך', 'המחנכת', 'מחנך', 'מחנכת', 'את', 'עם']);
-const words = value => String(value || '').toLocaleLowerCase('he').replace(/["'`׳״’‘“”]/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-export function matchClassByWords(classes, staff, name) {
-  const wanted = words(name).filter(word => !CLASS_NOISE.has(word));
+// "הכיתה של דגנית", "ט׳ של דגנית", "הצוות החברתי", "המורה שרון": people add filler words and prefixes,
+// and a class is also known by its grade and by its homeroom teacher.
+const NOISE = new Set(['של', 'את', 'עם', 'כיתה', 'כיתת', 'שכבה', 'שכבת', 'מחנך', 'מחנכת', 'מורה', 'צוות', 'משימה', 'משימת', 'תלמיד', 'תלמידה', 'רכז', 'רכזת']);
+const words = value => String(value || '').toLocaleLowerCase('he').replace(/["'`׳״’‘“”]/gu, '')
+  .replace(/(\p{L})(\p{N})/gu, '$1 $2').replace(/(\p{N})(\p{L})/gu, '$1 $2').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+// A Hebrew word may carry a one-letter prefix (ה, ל, ב, ו, מ, ש): "השנה" is "שנה".
+const bare = word => (word.length > 2 && 'הלבומש'.includes(word[0]) ? word.slice(1) : word);
+const isNoise = word => NOISE.has(word) || NOISE.has(bare(word));
+const hasWord = (bag, word) => bag.has(word) || bag.has(bare(word)) || [...bag].some(item => bare(item) === word || bare(item) === bare(word));
+export function matchByWords(list, name, extra = () => '') {
+  const wanted = words(name).filter(word => !isNoise(word));
   if (!wanted.length) return { error: 'missing' };
-  const teacher = id => staff.find(person => person.id === id)?.label || '';
-  const pool = classes.filter(item => {
-    const bag = new Set([...words(item.label), ...words(item.data?.gradeLevel), ...words(teacher(item.data?.teacherId))]);
-    return wanted.every(word => bag.has(word));
+  const pool = list.filter(item => {
+    const bag = new Set([...words(item.label), ...words(extra(item))]);
+    return wanted.every(word => hasWord(bag, word));
   });
   if (pool.length === 1) return { item: pool[0] };
   if (!pool.length) return { error: 'none' };
-  return { error: 'many', options: pool.slice(0, 6).map(item => [item.label, teacher(item.data?.teacherId)].filter(Boolean).join(' – ')) };
+  return { error: 'many', options: pool.slice(0, 6).map(item => item.label) };
+}
+export function matchClassByWords(classes, staff, name) {
+  const teacher = id => staff.find(person => person.id === id)?.label || '';
+  const result = matchByWords(classes, name, item => `${item.data?.gradeLevel || ''} ${teacher(item.data?.teacherId)}`);
+  if (result.error !== 'many') return result;
+  const wanted = new Set(words(name).filter(word => !isNoise(word)));
+  const options = classes.filter(item => result.options.includes(item.label));
+  return { ...result, options: options.slice(0, 6).map(item => [item.label, teacher(item.data?.teacherId)].filter(Boolean).join(' – ')), wanted };
 }
 
 function explain(kind, name, result) {
@@ -88,9 +101,11 @@ export async function resolveZokiProposal(proposal, { schoolId }, loaders) {
 
   // "י״ב" may be a class name or a whole grade: when no class carries that name, list the grade.
   if (proposal?.tool === 'list_class_students' && !input.classId && input.className) {
-    const gradeKey = value => String(value || '').replace(/[^\p{L}\p{N}]/gu, '');
+    const gradeKey = value => words(value).filter(word => !isNoise(word)).join('');
     const records = await list('classes');
-    if (matchByName(records, input.className).error && records.some(item => gradeKey(item.data.gradeLevel) === gradeKey(input.className))) {
+    const exact = records.some(item => normalizeName(item.label) === normalizeName(input.className));
+    const inGrade = records.filter(item => gradeKey(item.data.gradeLevel) === gradeKey(input.className)).length;
+    if (!exact && (inGrade > 1 || (inGrade === 1 && matchByName(records, input.className).error))) {
       input.gradeLevel = input.className;
       delete input.className;
     }
@@ -123,9 +138,11 @@ export async function resolveZokiProposal(proposal, { schoolId }, loaders) {
     const byId = given && records.find(item => item.id === given);
     // The model sometimes puts the name in the id field: treat an unknown id as a name.
     let result = byId ? { item: byId } : matchByName(records, name || given);
-    if (result.error && kind === 'classes') {
-      const byWords = matchClassByWords(records, await list('staff').catch(() => []), name || given);
-      if (!byWords.error || byWords.error === 'many') result = byWords;
+    if (result.error) {
+      const byWords = kind === 'classes'
+        ? matchClassByWords(records, await list('staff').catch(() => []), name || given)
+        : matchByWords(records, name || given);
+      if (!byWords.error || (byWords.error === 'many' && result.error !== 'many')) result = byWords;
     }
     if (result.error) return { error: explain(kind, name || given, result) };
     input[idKey] = result.item.id;

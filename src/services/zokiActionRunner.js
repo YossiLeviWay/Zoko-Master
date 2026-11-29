@@ -54,7 +54,7 @@ async function defaultDeps() {
     },
     addEvent: (schoolId, fields) => addDoc(collection(db, `events_${schoolId}`), fields),
     listClassStudents: async ({ schoolId, classId, gradeLevel }) => {
-      const gradeKey = value => String(value || '').replace(/[^\p{L}\p{N}]/gu, '');
+      const gradeKey = value => String(value || '').replace(/שכבת|שכבה|כיתה|כיתת/gu, '').replace(/[^\p{L}\p{N}]/gu, '');
       const [classSnap, studentSnap, enrollSnap] = await Promise.all([getDocs(schoolCollection(db, schoolId, 'classes')), getDocs(schoolCollection(db, schoolId, 'students')), getDocs(schoolCollection(db, schoolId, 'studentEnrollments')).catch(() => ({ docs: [] }))]);
       const wanted = classSnap.docs.map(item => ({ id: item.id, ...item.data() }))
         .filter(item => item.status !== 'archived')
