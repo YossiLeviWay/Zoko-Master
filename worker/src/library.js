@@ -2,7 +2,7 @@
 // Each passage is stored as a vector with its text and its source, so an answer can name where it came from.
 // Public guidance only: no school record and no personal data is ever stored here.
 export const EMBED_MODEL = '@cf/baai/bge-m3';
-export const LIBRARY_LIMITS = Object.freeze({ batch: 40, textChars: 2400, queryChars: 600, topK: 8, contextChars: 6500, minScore: 0.58, spread: 0.12 });
+export const LIBRARY_LIMITS = Object.freeze({ batch: 40, textChars: 2400, queryChars: 600, topK: 8, contextChars: 6500, minScore: 0.54, spread: 0.12 });
 
 const clean = (value, max) => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/gu, '').trim().slice(0, max);
 
