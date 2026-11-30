@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { serverTimestamp, updateDoc } from 'firebase/firestore';
 import {
-  AlertCircle, BookOpen, CheckCircle2, Circle, Clock3, Edit3, FileBarChart2, FileUser,
+  AlertCircle, BookOpen, CalendarCheck, CheckCircle2, Circle, Clock3, Edit3, FileBarChart2, FileUser,
   GraduationCap, History, LockKeyhole, MessageSquare, Phone, Plus, UserRound, X,
 } from 'lucide-react';
 import { db } from '../../firebase';
@@ -14,6 +15,7 @@ import CvBuilderTab from './CvBuilderTab';
 import GradeMappingEditor from '../Files/GradeMappingEditor';
 import CommunicationLauncherButton from '../Shared/CommunicationLauncherButton';
 import { subscribeClassGradebooks } from '../../services/firestore/gradebookRepository';
+import { loadStudentAttendance } from '../../services/studentAttendanceSummary';
 
 const PROGRAM_LABELS = {
   full_matriculation: 'בגרות מלאה', tech_matriculation: 'בגרות טכנולוגית',
@@ -33,6 +35,7 @@ const HISTORY_LABELS = {
 const PROFILE_TABS = [
   { id: 'general', label: 'פרטים כלליים', icon: UserRound },
   { id: 'study', label: 'מסלול לימודים', icon: BookOpen },
+  { id: 'attendance', label: 'נוכחות', icon: CalendarCheck },
   { id: 'personal', label: 'תיק אישי', icon: FileUser },
   { id: 'cv', label: 'קורות חיים', icon: GraduationCap },
   { id: 'history', label: 'היסטוריה', icon: History },
@@ -65,6 +68,18 @@ export default function StudentProfile({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [gradebooks, setGradebooks] = useState([]);
+  const [attendance, setAttendance] = useState(null);
+  const navigate = useNavigate();
+
+  // Read once, when the tab is first opened: the card itself opens instantly.
+  useEffect(() => {
+    if (activeTab !== 'attendance' || attendance) return undefined;
+    let active = true;
+    loadStudentAttendance({ schoolId, studentId: student.id, classId: student.classId })
+      .then(result => { if (active) setAttendance(result); })
+      .catch(() => { if (active) setAttendance({ sheets: 0, summary: null, failed: true }); });
+    return () => { active = false; };
+  }, [activeTab, attendance, schoolId, student.id, student.classId]);
 
   useEffect(() => subscribeStudentHistory({ db, schoolId, studentId: student.id, onData: setHistory, onError: () => setHistory([]) }), [schoolId, student.id]);
   useEffect(() => {
@@ -134,6 +149,15 @@ export default function StudentProfile({
         <section className="student-profile-section"><h4 className="student-profile-section-title">התקדמות במסלול הלימודים</h4>{requirements.length === 0 ? <div className="student-empty-state"><BookOpen size={26} /><strong>אין דרישות מסלול מוגדרות</strong><p>המגמות והשנתונים נשמרים ברשומות הלימודים השנתיות.</p></div> : <div className="req-checklist">{requirements.map(requirement => { const state = requirementStatus[requirement.id] || 'pending'; return <button type="button" key={`${requirement.trackName}_${requirement.id}`} className={`req-checklist-item req-status--${state} ${canEdit ? 'req-checklist-item--clickable' : ''}`} onClick={() => toggleRequirement(requirement.id)} disabled={!canEdit}><span>{statusIcon(state)}</span><span className="req-checklist-name">{requirement.name}<small>{requirement.trackName}</small></span><span className="req-status-label">{STATUS_OPTIONS.find(item => item.id === state)?.label}</span></button>; })}</div>}</section>
         <section className="student-profile-section"><h4 className="student-profile-section-title"><FileBarChart2 size={15} /> ציוני התלמיד</h4>{!canViewGrades ? <div className="student-empty-state"><LockKeyhole size={26} /><strong>הציונים מוגנים</strong><p>אין לך הרשאה לצפות במיפוי הציונים של כיתה זו.</p></div> : gradebooks.length === 0 ? <div className="student-empty-state"><FileBarChart2 size={26} /><strong>טרם נוצר מיפוי ציונים לכיתה</strong><p>הציונים יוצגו כאן אוטומטית לאחר יצירת מיפוי ציונים במסך הכיתה.</p></div> : gradebooks.map(gradebook => <GradeMappingEditor key={gradebook.id} file={{ ...gradebook, gradebookId: gradebook.id }} schoolId={schoolId} actor={actor} canEditScores={false} canManageConfig={false} studentOnly={student} />)}</section>
       </>}
+      {activeTab === 'attendance' && <section className="student-profile-section">
+        <div className="student-profile-section-heading"><h4 className="student-profile-section-title"><CalendarCheck size={15} /> נוכחות</h4>{student.classId && <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate(`/files?kind=attendance&openAttendanceClass=${student.classId}`)}>פתיחת גיליון הנוכחות</button>}</div>
+        {!attendance ? <p className="students-muted">טוען…</p>
+          : !attendance.sheets || !attendance.summary?.year.total ? <div className="student-empty-state"><CalendarCheck size={26} /><strong>אין עדיין נתוני נוכחות</strong><p>{attendance.sheets ? 'לא סומנה נוכחות לתלמיד בגיליונות הכיתה.' : 'אין גיליון נוכחות לכיתה, או שאין לך הרשאה לצפות בו.'}</p></div>
+            : <div className="student-attendance-summary">
+              {[['30 הימים האחרונים', attendance.summary.recent], ['מתחילת השנה', attendance.summary.year]].map(([label, part]) => <article key={label}><header><strong>{label}</strong><span>{part.percent === null ? 'אין סימונים' : `${part.percent}% נוכחות · ${part.total} ימים מסומנים`}</span></header><ul>{part.statuses.map(item => <li key={item.label}><i style={item.color ? { background: item.color } : undefined} />{item.label}<b>{item.count}</b></li>)}</ul></article>)}
+              {attendance.summary.notes.length > 0 && <article><header><strong>הערות אחרונות</strong></header><ul>{attendance.summary.notes.map(item => <li key={item.dateKey + item.note}>{item.dateKey.split('-').reverse().join('.')}: {item.note}</li>)}</ul></article>}
+            </div>}
+      </section>}
       {activeTab === 'personal' && <PersonalFileTab student={student} schoolId={schoolId} access={personalFileAccess} />}
       {activeTab === 'cv' && (cvAccess.view ? <CvBuilderTab student={student} schoolId={schoolId} actorUid={actor.uid} access={cvAccess} /> : <div className="student-empty-state"><LockKeyhole size={30} /><strong>קורות החיים מוגנים</strong><p>אין לך הרשאת צפייה בקורות החיים של תלמיד זה.</p></div>)}
       {activeTab === 'history' && <section className="student-profile-section"><h4 className="student-profile-section-title"><Clock3 size={15} /> היסטוריית שינויים</h4><div className="student-history-list">{sortedHistory.map(entry => <article key={entry.id}><span className="student-history-dot" /><div><strong>{HISTORY_LABELS[entry.type] || 'שינוי בפרטי התלמיד'}</strong>{entry.type === 'class_transfer' && <p>{entry.previousClassName || 'ללא כיתה'} ← {entry.nextClassName || 'ללא כיתה'}{entry.reason ? ` · ${entry.reason}` : ''}</p>}<small>{entry.effectiveDate || formatTimestamp(entry.createdAt)}</small></div></article>)}{sortedHistory.length === 0 && <p className="students-muted">אין היסטוריה מתועדת. רשומות ישנות נשמרות ללא שינוי.</p>}</div></section>}

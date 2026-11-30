@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { getDoc, onSnapshot } from 'firebase/firestore';
 import {
   ArrowLeftRight,
@@ -355,6 +356,18 @@ export default function Students() {
   });
 
   const tabStatuses = activeTab === 'graduates' ? ['graduated'] : activeTab === 'leavers' ? ['withdrawn', 'dropout', 'transferred', 'archived'] : ['active'];
+  // A link from an attendance sheet, a grade mapping or Zoki opens the student's card directly.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedStudentId = searchParams.get('student');
+  useEffect(() => {
+    if (!linkedStudentId || !yearStudents.length) return;
+    const linked = yearStudents.find(student => student.id === linkedStudentId);
+    if (linked) setProfileStudent(linked);
+    const next = new URLSearchParams(searchParams);
+    next.delete('student');
+    setSearchParams(next, { replace: true });
+  }, [linkedStudentId, yearStudents, searchParams, setSearchParams]);
+
   const filteredStudents = yearStudents.filter(student => {
     if (activeTab !== 'classes' && !tabStatuses.includes(student.status || 'active')) return false;
     if (filterClass && student.classId !== filterClass) return false;

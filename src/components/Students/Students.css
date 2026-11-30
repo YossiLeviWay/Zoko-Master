@@ -1164,3 +1164,15 @@
 .classes-group-title--graduates { margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid var(--color-border); color: #6b21a8; }
 .class-card--graduates { border-color: #e9d5ff; background: #fbf7ff; }
 .class-status--graduates { background: #f3e8ff; color: #7e22ce; }
+
+/* Attendance in the student card */
+.student-attendance-summary { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.student-attendance-summary article { border: 1px solid var(--border-color, #eadfe3); border-radius: 12px; padding: 0.75rem 0.9rem; background: #fff; }
+.student-attendance-summary header { display: flex; flex-direction: column; gap: 0.15rem; margin-bottom: 0.5rem; }
+.student-attendance-summary header span { font-size: 0.8rem; color: #7a6870; }
+.student-attendance-summary ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; font-size: 0.86rem; }
+.student-attendance-summary li { display: flex; align-items: center; gap: 0.45rem; }
+.student-attendance-summary li i { width: 10px; height: 10px; border-radius: 50%; background: #c9b8bf; flex: 0 0 auto; }
+.student-attendance-summary li b { margin-inline-start: auto; }
+.grade-student-link { color: inherit; text-decoration: none; }
+.grade-student-link:hover { text-decoration: underline; }
