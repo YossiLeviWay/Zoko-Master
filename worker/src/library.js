@@ -2,7 +2,7 @@
 // Each passage is stored as a vector with its text and its source, so an answer can name where it came from.
 // Public guidance only: no school record and no personal data is ever stored here.
 export const EMBED_MODEL = '@cf/baai/bge-m3';
-export const LIBRARY_LIMITS = Object.freeze({ batch: 40, textChars: 2400, queryChars: 600, topK: 8, contextChars: 6500, minScore: 0.42 });
+export const LIBRARY_LIMITS = Object.freeze({ batch: 40, textChars: 2400, queryChars: 600, topK: 8, contextChars: 6500, minScore: 0.58, spread: 0.12 });
 
 const clean = (value, max) => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/gu, '').trim().slice(0, max);
 
@@ -42,8 +42,11 @@ export async function searchLibrary(env, query, { topK = LIBRARY_LIMITS.topK, mi
   if (!libraryConfigured(env) || text.length < 3) return [];
   const [vector] = await embed(env, [text]);
   const found = await env.LIBRARY.query(vector, { topK, returnMetadata: 'all' });
-  return (found?.matches || []).filter(match => match.score >= minScore && match.metadata?.text)
-    .map(match => ({ id: match.id, score: match.score, ...match.metadata }));
+  // Greetings and task requests score around 0.5 against any passage; a real question about a rule scores well above.
+  // Passages far below the best one are noise next to it.
+  const matches = (found?.matches || []).filter(match => match.score >= minScore && match.metadata?.text);
+  const best = matches[0]?.score || 0;
+  return matches.filter(match => match.score >= best - LIBRARY_LIMITS.spread).map(match => ({ id: match.id, score: match.score, ...match.metadata }));
 }
 
 const sourceLine = passage => [passage.title, passage.section, passage.ref, passage.date].filter(Boolean).join(' · ');
