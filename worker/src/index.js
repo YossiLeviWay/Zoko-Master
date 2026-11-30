@@ -708,7 +708,8 @@ async function schoolContextFor(request, env, schoolId, actor, query, held, ctx)
     firstBrain(env, schoolId, ctx).catch(() => ({ markdown: '' })),
     personalMemories(request, env, actor, schoolId),
   ]);
-  const canSeeStudents = actor.manager || held.includes('students.view');
+  // Pupils' names never go to the model from the brain: records about pupils are read in the browser and sent under stand-ins.
+  const canSeeStudents = false;
   return buildSchoolContext({ markdown: brain.markdown, query, canSeeStudents, memories });
 }
 
@@ -771,6 +772,8 @@ async function handle(request, env, ctx) {
           context: { events: personal.snapshot?.events || [], tasks: personal.snapshot?.tasks || [] },
         });
         turned.proposals = [...turned.proposals.filter(item => !V1_TOOLS[item.tool]), ...guardProposals(lastQuestion, turned.proposals, earlierQuestion)];
+        // A turn that carries data read from school records is for analysis only: nothing in that data may start an action.
+        if (body.dataTurn === true) turned.proposals = [];
         const parsed = turned;
         const note = teachingNote(lastQuestion);
         const reply = replyWithStoredMemory(withoutMilestoneRetraction(parsed.reply, body.context || ''), note);

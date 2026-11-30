@@ -1,4 +1,5 @@
 import { calendarDateFields } from '../utils/calendarInteractions.js';
+import { summarizeStudentAttendance } from './studentAttendanceSummary.js';
 import { applyDashboardLayout } from '../utils/dashboardWidgets.js';
 import { releaseActionWrite, reserveActionWrite, summarizeAttendance } from '../utils/zokiActions.js';
 
@@ -92,6 +93,38 @@ async function defaultDeps() {
       if (nested.exists()) return { id: nested.id, ...nested.data(), _source: 'organization' };
       return null;
     },
+    overviewData: async ({ schoolId, kind, id }) => {
+      const read = promise => promise.then(snap => snap.docs.map(item => ({ id: item.id, ...item.data() }))).catch(() => []);
+      const classes = await read(getDocs(schoolCollection(db, schoolId, 'classes')));
+      const staff = await Promise.all([
+        read(getDocs(query(collection(db, 'users'), where('schoolId', '==', schoolId)))),
+        read(getDocs(query(collection(db, 'users'), where('schoolIds', 'array-contains', schoolId)))),
+      ]).then(lists => [...new Map(lists.flat().map(item => [item.id, item])).values()]);
+      if (kind === 'staff') {
+        const [teams, tasks] = await Promise.all([
+          read(getDocs(schoolCollection(db, schoolId, 'teams', 'nested'))),
+          read(getDocs(query(schoolCollection(db, schoolId, 'tasks', 'nested'), where('assigneeIds', 'array-contains', id)))),
+        ]);
+        return { person: staff.find(item => item.id === id) || null, classes, teams, tasks };
+      }
+      const students = (await read(getDocs(schoolCollection(db, schoolId, 'students')))).filter(item => !item.status || item.status === 'active');
+      const classId = kind === 'class' ? id : students.find(item => item.id === id)?.classId || '';
+      const sheets = (await read(getDocs(query(schoolCollection(db, schoolId, 'files', 'nested'), where('fileType', '==', 'attendance'), where('classId', '==', classId || '-'))))).filter(file => file.status !== 'archived' && !file.trashedAt);
+      const records = [];
+      const legend = [];
+      for (const file of sheets) {
+        const base = collection(db, 'schools', schoolId, 'files', file.id, 'attendanceRecords');
+        const [legendRows, recordRows] = await Promise.all([
+          read(getDocs(collection(db, 'schools', schoolId, 'files', file.id, 'attendanceLegend'))),
+          read(getDocs(kind === 'student' ? query(base, where('studentId', '==', id)) : base)),
+        ]);
+        legend.push(...legendRows); records.push(...recordRows);
+      }
+      const books = classId ? (await read(getDocs(query(collection(db, `schools/${schoolId}/gradebooks`), where('classId', '==', classId))))).filter(item => item.status !== 'archived' && !item.trashedAt) : [];
+      const grades = [];
+      for (const book of books) grades.push(...(await read(getDocs(collection(db, `schools/${schoolId}/gradebooks/${book.id}/grades`)))).map(item => ({ ...item, subjects: book.subjects || [] })));
+      return { students, classes, staff, classId, records, legend, grades: kind === 'student' ? grades.filter(item => item.studentId === id) : grades };
+    },
     readAttendance: async ({ schoolId, studentId, classId, from, to }) => {
       const files = await getDocs(query(schoolCollection(db, schoolId, 'files', 'nested'), where('fileType', '==', 'attendance')));
       const sheets = files.docs.map(item => ({ id: item.id, ...item.data() })).filter(file => !classId || file.classId === classId);
@@ -121,6 +154,66 @@ async function defaultDeps() {
       });
     },
   };
+}
+
+const nameOfStudent = student => student?.fullName || [student?.firstName, student?.lastName].filter(Boolean).join(' ') || '';
+const average = values => (values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null);
+
+// Subject averages of one pupil, from the grade mapping's own calculated results.
+function gradeLines(rows) {
+  const lines = [];
+  for (const row of rows) {
+    for (const subject of row.subjects || []) {
+      const raw = row.calculated?.[subject.id];
+      const value = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
+      if (Number.isFinite(value)) lines.push({ subject: subject.name, value: Math.round(value) });
+    }
+  }
+  return lines;
+}
+
+// Plain text of what was read. `names` lists every pupil named in it, so the caller can replace them before the model sees it.
+export function overviewText(kind, fields, data, today = new Date().toISOString().slice(0, 10)) {
+  if (kind === 'staff') {
+    if (!data.person) return { text: 'לא מצאתי את איש הצוות.', names: [] };
+    const open = data.tasks.filter(task => !['done', 'completed', 'cancelled'].includes(task.status) && !task.completedAt);
+    const late = open.filter(task => task.dueDate && task.dueDate < today);
+    const homeroom = data.classes.filter(item => item.teacherId === data.person.id && item.status !== 'archived');
+    const teams = data.teams.filter(team => (team.memberIds || []).includes(data.person.id) || (team.leaderIds || []).includes(data.person.id));
+    return { names: [], text: [
+      `איש צוות: ${data.person.fullName || ''}${data.person.jobTitle ? ` · ${data.person.jobTitle}` : ''}`,
+      `מחנך/ת של: ${homeroom.map(item => `${item.name} (${item.gradeLevel || ''})`).join(', ') || 'אין'}`,
+      `צוותים: ${teams.map(team => team.name).join(', ') || 'אין'}`,
+      `משימות פתוחות: ${open.length}, מהן באיחור: ${late.length}`,
+      ...open.sort((a, b) => String(a.dueDate || '9').localeCompare(String(b.dueDate || '9'))).slice(0, 15).map(task => `- ${task.title}${task.dueDate ? ` (עד ${task.dueDate}${task.dueDate < today ? ', באיחור' : ''})` : ''}`),
+    ].join('\n') };
+  }
+  const classItem = data.classes.find(item => item.id === data.classId);
+  const teacher = data.staff.find(item => item.id === classItem?.teacherId)?.fullName || '';
+  const header = classItem ? `כיתה: ${classItem.name} · שכבה ${classItem.gradeLevel || ''}${teacher ? ` · מחנך/ת ${teacher}` : ''}` : 'כיתה: לא משויך';
+  const roster = kind === 'student' ? data.students.filter(item => item.id === fields.studentId) : data.students.filter(item => item.classId === data.classId);
+  if (!roster.length) return { text: kind === 'student' ? 'לא מצאתי את התלמיד.' : `${header}\nאין תלמידים רשומים בכיתה.`, names: [] };
+  const rows = roster.map(student => {
+    const attendance = summarizeStudentAttendance(data.records.filter(record => record.studentId === student.id), data.legend, today);
+    const grades = gradeLines(data.grades.filter(item => item.studentId === student.id));
+    return { student, attendance, grades, mean: average(grades.map(item => item.value)) };
+  }).sort((a, b) => nameOfStudent(a.student).localeCompare(nameOfStudent(b.student), 'he'));
+  const status = part => (part.total ? `${part.percent}% נוכחות (${part.total} ימים מסומנים; ${part.statuses.map(item => `${item.label} ${item.count}`).join(', ')})` : 'אין סימונים');
+  if (kind === 'student') {
+    const [row] = rows;
+    return { names: [nameOfStudent(row.student)], text: [
+      `תלמיד/ה: ${nameOfStudent(row.student)}`, header,
+      row.student.programTypes?.length ? `מסלול: ${row.student.programTypes.join(', ')}` : '',
+      `נוכחות ב־30 הימים האחרונים: ${status(row.attendance.recent)}`,
+      `נוכחות מתחילת השנה: ${status(row.attendance.year)}`,
+      row.attendance.notes.length ? `הערות נוכחות אחרונות: ${row.attendance.notes.map(item => `${item.dateKey} ${item.note}`).join('; ')}` : '',
+      row.grades.length ? `ציונים: ${row.grades.map(item => `${item.subject} ${item.value}`).join(', ')} (ממוצע ${row.mean})` : 'ציונים: לא הוזנו',
+    ].filter(Boolean).join('\n') };
+  }
+  return { names: rows.map(row => nameOfStudent(row.student)), text: [
+    header, `תלמידים: ${rows.length}`,
+    ...rows.map(row => `- ${nameOfStudent(row.student)}: נוכחות שנה ${row.attendance.year.percent ?? '—'}%, 30 ימים ${row.attendance.recent.percent ?? '—'}%${row.mean !== null ? `, ממוצע ציונים ${row.mean}` : ''}${row.grades.filter(item => item.value < 55).length ? `, נכשלים: ${row.grades.filter(item => item.value < 55).map(item => item.subject).join(', ')}` : ''}`),
+  ].join('\n') };
 }
 
 export async function runZokiAction(card, context, deps) {
@@ -155,6 +248,11 @@ async function perform(card, context, io) {
     if (!groups.length) return { saved: false, text: fields.gradeLevel ? `לא מצאתי כיתות בשכבה ${fields.gradeLevel}.` : 'לא מצאתי כיתות להצגה.' };
     const text = groups.map(group => [`**${group.className}**${group.gradeLevel ? ` · ${group.gradeLevel}` : ''} · ${group.students.length} תלמידים`, ...group.students.map((name, index) => `${index + 1}. ${name}`), group.students.length ? '' : 'אין תלמידים רשומים בכיתה.'].filter(Boolean).join('\n')).join('\n\n');
     return { saved: false, text };
+  }
+  if (['student_overview', 'class_overview', 'staff_overview'].includes(card.tool)) {
+    const kind = card.tool.split('_')[0];
+    const data = await io.overviewData({ schoolId, kind, id: fields.studentId || fields.classId || fields.userId });
+    return { saved: false, ...overviewText(kind, fields, data) };
   }
   if (card.tool === 'read_calendar') {
     const events = await io.readEvents({ schoolId, ...fields });

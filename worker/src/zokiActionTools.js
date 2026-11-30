@@ -30,6 +30,11 @@ export const V1_TOOLS = Object.freeze(withNames({
   create_follow_up: { write: true, keys: ['tasks.create'], description: 'הצע מעקב (פולו-אפ) למשימה או לאירוע: סטטוס, אחראי, תאריך, צעד הבא, הערות.', properties: { title: { type: 'string' }, sourceType: { type: 'string', enum: ['task', 'event'] }, sourceId: { type: 'string' }, status: { type: 'string' }, ownerId: { type: 'string' }, dueDate: { type: 'string' }, nextStep: { type: 'string' }, notes: { type: 'string' } }, required: ['title', 'dueDate'] },
   // Student names stay in the browser: the list is shown to the user and is never sent back to the model.
   list_class_students: { write: false, client: true, keys: ['students.view', 'students_view', 'classes.update', 'classes_update'], description: 'הצג למשתמש רשימה שמית של תלמידי כיתה (לפי שם הכיתה) או של שכבה שלמה (gradeLevel, למשל י״ב). בלי שדות: כל הכיתות. הרשימה מוצגת במסך המשתמש בלבד ואינה חוזרת אליך. זה הכלי לכל בקשה לרשימת תלמידים או לשאלה מי לומד בכיתה.', properties: { classId: { type: 'string' }, gradeLevel: { type: 'string' } } },
+  // Records about people are read in the browser with the user's own permissions. Pupils' names are replaced there by
+  // stand-ins (תלמיד#1) before anything reaches the model, and put back on the user's screen.
+  student_overview: { write: false, client: true, analyse: true, keys: ['students.view', 'students_view', 'attendance_view', 'grades.view'], description: 'קרא תמונת מצב של תלמיד אחד: כיתה, מסלול, נוכחות (סיכום, מגמה, הערות) וציונים. הנתונים יוחזרו אליך בעילום שם לניתוח. קרא לכלי בכל שאלה על מצבו של תלמיד; אל תאמר שאין נתונים.', properties: { studentId: { type: 'string' } }, required: ['studentId'] },
+  class_overview: { write: false, client: true, analyse: true, keys: ['students.view', 'students_view', 'attendance_view', 'classes.update', 'classes_update'], description: 'קרא תמונת מצב של כיתה אחת: מחנך, מספר תלמידים, נוכחות וציונים לכל תלמיד, ותלמידים שדורשים תשומת לב. הנתונים יוחזרו אליך בעילום שם לניתוח.', properties: { classId: { type: 'string' } }, required: ['classId'] },
+  staff_overview: { write: false, client: true, analyse: true, keys: ['staff_view', 'staff.view', 'staff_edit', 'tasks.editAll'], description: 'קרא תמונת מצב של איש צוות אחד: תפקיד, כיתות, צוותים, משימות פתוחות ובאיחור. לשאלות על עומס, אחריות או מעקב אחרי איש צוות.', properties: { userId: { type: 'string' } }, required: ['userId'] },
   create_class: { write: true, keys: ['classes.create', 'classes_create'], description: 'הצע יצירת כיתה אחת.', properties: { name: { type: 'string' }, gradeLevel: { type: 'string' }, academicYear: { type: 'string' } }, required: ['name'] },
   update_class: { write: true, keys: ['classes.update', 'classes_update'], description: 'הצע עדכון שם, שכבה או מחנך של כיתה אחת.', properties: { classId: { type: 'string' }, name: { type: 'string' }, gradeLevel: { type: 'string' }, teacherId: { type: 'string' } }, required: ['classId'] },
   create_team: { write: true, keys: ['teams_edit'], description: 'הצע יצירת צוות אחד.', properties: { name: { type: 'string' }, description: { type: 'string' } }, required: ['name'] },
@@ -43,7 +48,7 @@ export const V1_TOOLS = Object.freeze(withNames({
 }));
 
 const WRITE_ASK = /(?:סמן|עדכן|עדכני|צור|צרי|הוסף|הוסיפי|תעד|תעדי|שנה|שני|קבע|קבעי|הכן|הכיני|פתח|פתחי|רשום|רשמי|ערוך|ערכי|תיצור|תפתח|תסדר|סדר |תכין|תוסיף|תעדכן|תקבע|תרשום|תחלק|חלק |שבץ|תשבץ|תגדיר|הגדר|להגדיר|תחליף|החלף|להחליף|העבר|תעביר|להעביר|מחק|תמחק|למחוק|שייך|תשייך|לשייך|תקן|תתקן|לתקן|הכנס|תכניס|להכניס|לעדכן|לשנות|להוסיף|ליצור|לקבוע|לסמן|\bcreate\b|\badd\b|\bupdate\b)/iu;
-const READ_ASK = /(?:מה |מי |איך |סכם|סכמי|הצג|הראה|כמה |נוכחות|אירוע|גאנט|לוח|מקרא|רשימ|תלמיד|כיתה|כיתות|שכב)/u;
+const READ_ASK = /(?:מה |מי |איך |סכם|סכמי|הצג|הראה|כמה |נוכחות|אירוע|גאנט|לוח|מקרא|רשימ|תלמיד|כיתה|כיתות|שכב|מצב|ספר|תמונ|נתונ|ציונ|נוכח|חיסור|נעדר|עומס|ממוצע|בדוק|תבדוק|נתח|תנתח|סיכום)/u;
 
 export const BATCH_LIMIT = 12;
 const BATCH_TOOLS = new Set(['create_personal_task', 'create_school_task', 'create_calendar_event', 'create_follow_up']);

@@ -21,6 +21,9 @@ const SPECS = {
     if (title.length < 2) return { error: 'חסרה כותרת למשימה.' };
     return { value: { title, dueDate: day(input.dueDate), description: text(input.description, 2000) } };
   }, fields => [`משימה אישית: ${fields.title}`, fields.dueDate && `תאריך: ${fields.dueDate}`, fields.description && `תיאור: ${fields.description}`]),
+  student_overview: spec(['students.view', 'students_view', 'attendance_view', 'grades.view'], false, input => (id(input.studentId) ? { value: { studentId: id(input.studentId) } } : { error: 'לא זוהה תלמיד.' }), fields => [`תמונת מצב של ${fields.studentId}`]),
+  class_overview: spec(['students.view', 'students_view', 'attendance_view', 'classes.update', 'classes_update'], false, input => (id(input.classId) ? { value: { classId: id(input.classId) } } : { error: 'לא זוהתה כיתה.' }), fields => [`תמונת מצב של כיתה ${fields.classId}`]),
+  staff_overview: spec(['staff_view', 'staff.view', 'staff_edit', 'tasks.editAll'], false, input => (id(input.userId) ? { value: { userId: id(input.userId) } } : { error: 'לא זוהה איש צוות.' }), fields => [`תמונת מצב של ${fields.userId}`]),
   create_school_task: spec(['tasks.create'], true, input => {
     const title = text(input.title, 180);
     if (title.length < 2) return { error: 'חסרה כותרת למשימה.' };
