@@ -44,3 +44,9 @@ test('a staff picture counts open and late tasks, and the overview tools are bro
     assert.equal(guardProposals('מה המצב של תלמיד#1 בנוכחות?', [{ tool, input: {} }]).length, 1);
   }
 });
+
+test('a stand-in the model shortened to a bare number is still put back', async () => {
+  const { createVeil } = await import('../../src/services/zokiPseudonyms.js');
+  const veil = createVeil('short-form-school', ['דנה כהן', 'יואב לוי']);
+  assert.equal(veil.show('חריגים: #2, תלמיד #1 וגם #9'), 'חריגים: יואב לוי, דנה כהן וגם #9');
+});

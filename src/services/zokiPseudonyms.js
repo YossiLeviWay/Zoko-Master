@@ -10,7 +10,8 @@ function tableFor(schoolId) {
 
 const clean = name => String(name || '').replace(/\s+/gu, ' ').trim();
 const escapeRegex = text => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-const TOKEN = /תלמיד#(\d+)/gu;
+// The model sometimes shortens a stand-in to "#3" or writes "תלמיד #3"; all three forms are put back.
+const TOKEN = /(?:תלמיד\s*)?#(\d+)/gu;
 
 export function createVeil(schoolId, names = []) {
   const table = tableFor(schoolId);
@@ -37,7 +38,7 @@ export function createVeil(schoolId, names = []) {
       // Identity and phone numbers have no place in a question to the model.
       return hidden.replace(/(?<![\d#])\d{7,10}(?!\d)/gu, '[מספר]');
     },
-    show: text => String(text ?? '').replace(TOKEN, token => table.byToken.get(token) || token),
+    show: text => String(text ?? '').replace(TOKEN, (match, number) => table.byToken.get(`תלמיד#${number}`) || match),
     // Tool input from the model may carry a stand-in where a name is expected.
     showInput(input = {}) {
       return Object.fromEntries(Object.entries(input).map(([key, value]) => [key,
