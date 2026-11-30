@@ -45,3 +45,6 @@ tests/persona/shot-*.png
 serviceAccount*.json
 *-firebase-adminsdk-*.json
 worker/wrangler.toml
+
+.knowledge-cache/
+.env.library.token

@@ -4,6 +4,7 @@
 // ANTHROPIC_API_KEY; the browser never sees it.
 import { allowedTools, AGENT_TOOLS } from '../../functions/src/roleAgents.js';
 import { V1_TOOLS, v1ToolsFor } from './zokiActionTools.js';
+import { LIBRARY_GUIDANCE } from './library.js';
 
 export const ANTHROPIC_VERSION = '2023-06-01';
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
@@ -35,7 +36,7 @@ export function boundedMessages(messages = []) {
 
 const KNOWN_TOOLS = new Set([...Object.keys(AGENT_TOOLS), ...Object.keys(V1_TOOLS)]);
 
-export function buildClaudeRequest({ profile, messages, heldKeys = [], model = DEFAULT_MODEL, context = '', personal = '' }) {
+export function buildClaudeRequest({ profile, messages, heldKeys = [], model = DEFAULT_MODEL, context = '', personal = '', library = '' }) {
   // read_students had no data behind it; the browser-side list_class_students replaces it.
   const names = [...new Set([...allowedTools(profile, heldKeys), ...v1ToolsFor(heldKeys)])].filter(name => name !== 'read_students');
   const history = boundedMessages(messages);
@@ -46,6 +47,7 @@ export function buildClaudeRequest({ profile, messages, heldKeys = [], model = D
     max_tokens: LIMITS.maxTokens,
     system: [
       { type: 'text', text: guidance, cache_control: { type: 'ephemeral' } },
+      ...(library ? [{ type: 'text', text: `${LIBRARY_GUIDANCE}\n\nקטעים מספריית הנהלים:\n${cleanText(library, 7000)}` }] : []),
       ...(context ? [{ type: 'text', text: `הקשר מוסדי (מצומצם, ללא פרטים מזהים):\n${cleanText(context, 6000)}` }] : []),
       // Who the user is, what is on their plate and what Zoki learned about them: this is what makes the answer theirs.
       ...(personal ? [{ type: 'text', text: `הקשר אישי של המשתמש (חסוי):\n${cleanText(personal, 5000)}` }] : []),

@@ -1,4 +1,5 @@
 import { TOOL_SCHEMAS, buildClaudeRequest, callClaude, heldCapabilities } from './claude.js';
+import { libraryConfigured, libraryContext, librarySources, searchLibrary, tokenMatches, upsertPassages, validItems } from './library.js';
 import { V1_TOOLS, guardProposals } from './zokiActionTools.js';
 import { managerCapabilityKeys, offeredCapabilityKeys, runClaudeRounds } from './zokiToolRound.js';
 import { allowedTools } from '../../functions/src/roleAgents.js';
@@ -716,6 +717,23 @@ async function handle(request, env, ctx) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(request, env) });
   if (request.method === 'GET' && url.pathname === '/health') return json({ ok: true });
   const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
+  // The library holds public regulations only. It is filled by the ingest script, which proves itself with a secret.
+  if (url.pathname.startsWith('/v1/library/')) {
+    if (request.method !== 'POST' || !tokenMatches(request.headers.get('x-library-token'), env.LIBRARY_TOKEN)) return json({ error: 'forbidden' }, 403);
+    if (!libraryConfigured(env)) return json({ error: 'library-not-configured' }, 503);
+    if (url.pathname === '/v1/library/upsert') {
+      const items = validItems(body.items);
+      if (!items) return json({ error: 'invalid-input' }, 400);
+      return json({ saved: await upsertPassages(env, items) });
+    }
+    if (url.pathname === '/v1/library/delete') {
+      const ids = (Array.isArray(body.ids) ? body.ids : []).filter(id => /^[\w:.-]{3,64}$/u.test(id)).slice(0, 500);
+      if (ids.length) await env.LIBRARY.deleteByIds(ids);
+      return json({ deleted: ids.length });
+    }
+    if (url.pathname === '/v1/library/search') return json({ passages: await searchLibrary(env, body.query, { minScore: 0 }) });
+    return json({ error: 'not-found' }, 404);
+  }
   const schoolId = sanitizeInstitutionalText(body.schoolId || url.searchParams.get('schoolId'), 128);
   if (!schoolId) throw new Error('school-required');
   await verifyAppCheck(request, env);
@@ -736,14 +754,17 @@ async function handle(request, env, ctx) {
     const claudeWanted = Boolean(env.ANTHROPIC_API_KEY) && env.ZOKI_PROVIDER !== 'local';
     // Past the user's own Claude allowance (or when Claude is down or out of credit) the answer comes from the school model.
     const claudeAllowed = claudeWanted && (claudeOnly || usage.used <= claudeLimitFor(actor.role, env));
-    const [schoolContext, personal] = await Promise.all([
+    const [schoolContext, personal, passages] = await Promise.all([
       schoolContextFor(request, env, schoolId, actor, lastQuestion, held, ctx),
       personalBrainFor(env, actor, schoolId, { ctx }),
+      // Regulations that match the question are read from the library before the model answers: one model call, with sources.
+      searchLibrary(env, [earlierQuestion.slice(0, 200), lastQuestion].filter(Boolean).join('\n')).catch(error => { console.error('zoki-library-failed', String(error?.message || error).slice(0, 160)); return []; }),
     ]);
+    const library = libraryContext(passages);
     if (claudeAllowed) {
       try {
         const merged = [schoolContext, body.context].filter(Boolean).join('\n\n');
-        const claudeRequest = buildClaudeRequest({ profile, messages: body.messages, context: merged, personal: buildPersonalContext(personal), heldKeys: offered, model: env.CLAUDE_MODEL || 'claude-haiku-5-5' });
+        const claudeRequest = buildClaudeRequest({ profile, messages: body.messages, context: merged, library, personal: buildPersonalContext(personal), heldKeys: offered, model: env.CLAUDE_MODEL || 'claude-haiku-5-5' });
         const turned = await runClaudeRounds({
           request: claudeRequest,
           call: payload => callClaude(env, payload),
@@ -766,7 +787,7 @@ async function handle(request, env, ctx) {
           console.log('zoki-reflection-scheduled');
           if (ctx?.waitUntil) ctx.waitUntil(Promise.resolve().then(learn));
           else await learn();
-          return json({ ...result, agent: profile.name, provider: 'claude' }, 200, cors(request, env));
+          return json({ ...result, sources: librarySources(passages), agent: profile.name, provider: 'claude' }, 200, cors(request, env));
         }
       } catch (error) {
         if (claudeOnly || !localModelConfigured(env)) throw error;
