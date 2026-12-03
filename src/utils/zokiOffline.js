@@ -56,7 +56,12 @@ export function answerFromSchoolData(question, grounding) {
   const wantsClass = /כית/u.test(text);
   const wantsToday = /היום|לו״ז|לו"ז|לוז/u.test(text) && !wantsWeek;
   const parts = [];
-  if (wantsToday || (!wantsWeek && !wantsTasks && !wantsClass)) {
+  // A question about anything else (a regulation, a role, a pupil) has no answer in what is on the device.
+  // Saying so is better than answering it with today's calendar.
+  if (!wantsToday && !wantsWeek && !wantsTasks && !wantsClass) {
+    return 'לא הצלחתי להגיע לשרת של זוקי, ולכן אין לי כרגע תשובה לשאלה הזאת. בלי השרת אפשר לשאול רק על הלו״ז של היום או השבוע, על משימות פתוחות ועל רשימת הכיתות. נסו שוב בעוד רגע; אם זה חוזר, ייתכן שהרשת שממנה גולשים חוסמת את השרת.';
+  }
+  if (wantsToday) {
     parts.push(todayEvents.length ? `היום:\n${todayEvents.map(eventLine).join('\n')}` : 'אין אירועים להיום בנתונים שכבר נטענו.');
   }
   if (wantsWeek) parts.push(weekEvents.length ? `השבוע:\n${weekEvents.map(eventLine).join('\n')}` : 'אין אירועים לשבוע הזה בנתונים שכבר נטענו.');

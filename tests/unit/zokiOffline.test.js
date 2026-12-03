@@ -62,3 +62,11 @@ test('the data answer lists today, and a local model replaces it without an acti
   assert.equal(dataOnly.note, LOCAL_DATA_NOTE);
   assert.match(dataOnly.answer, /שיעור חינוך/);
 });
+
+test('offline, a question the device cannot answer gets an honest reply and not the calendar', async () => {
+  const { answerFromSchoolData, schoolGrounding } = await import('../../src/utils/zokiOffline.js');
+  const grounding = schoolGrounding({ events: [{ title: 'מבחן מתמטיקה', date: '2026-12-03' }] }, '2026-12-03');
+  const answer = answerFromSchoolData('מה הגדרת התפקיד של רכז פדגוגי?', grounding);
+  assert.match(answer, /לא הצלחתי להגיע לשרת/u);
+  assert.doesNotMatch(answer, /מבחן מתמטיקה/u);
+});
