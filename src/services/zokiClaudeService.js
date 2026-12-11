@@ -89,3 +89,26 @@ export async function requestStaffChange({ schoolId, userId, operation, permissi
   if (!response.ok) throw Object.assign(new Error(body.error || (response.status === 404 ? 'not-found' : 'agent-unavailable')), { code: body.error || 'agent-unavailable' });
   return body;
 }
+
+// Adding staff and password-reset emails go through the Worker: the free Firebase plan has no Cloud Functions.
+// Errors carry details.reason so the staff screen's own messages (callableReason) still apply.
+async function staffWorkerPost(path, payload) {
+  const fail = code => Object.assign(new Error(code), { code, details: { reason: code } });
+  if (!isZokiClaudeConfigured()) throw fail('agent-not-configured');
+  const user = auth.currentUser;
+  if (!user) throw fail('unauthenticated');
+  const headers = { 'content-type': 'application/json', authorization: `Bearer ${await user.getIdToken()}` };
+  if (appCheck) {
+    try { headers['x-firebase-appcheck'] = (await getToken(appCheck)).token; }
+    catch { throw fail('app-check-failed'); }
+  }
+  let response;
+  try { response = await fetch(`${zokiClaudeEndpoint()}${path}`, { method: 'POST', headers, body: JSON.stringify(payload) }); }
+  catch { throw fail('unavailable'); }
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw fail(body.error || (response.status === 404 ? 'not-found' : 'agent-unavailable'));
+  return body;
+}
+
+export const requestStaffAdd = payload => staffWorkerPost('/v1/staff/add', payload);
+export const requestStaffResetEmail = ({ schoolId, userId }) => staffWorkerPost('/v1/staff/password-reset', { schoolId, userId });

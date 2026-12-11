@@ -131,7 +131,7 @@ const SPECS = {
     const role = input.role === 'editor' ? 'editor' : 'viewer';
     if (fullName.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email)) return { error: 'חסרים שם או דוא״ל תקינים.' };
     return { value: { fullName, email, role } };
-  }, fields => [`הוספת איש צוות: ${fields.fullName}`, fields.email, `תפקיד: ${fields.role}`, 'נשלחת הזמנה. לא נשמרת סיסמה.']),
+  }, fields => [`הוספת איש צוות: ${fields.fullName}`, fields.email, `תפקיד: ${fields.role}`, 'נשלח לו מייל לקביעת סיסמה. לא נשמרת סיסמה.']),
   update_staff: spec(['staff_edit'], true, input => {
     const userId = id(input.userId);
     if (!userId) return { error: 'חסר איש צוות.' };
