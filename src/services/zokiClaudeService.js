@@ -72,3 +72,20 @@ async function personalBrainRequest(schoolId, path, method) {
 }
 export const readPersonalBrain = schoolId => personalBrainRequest(schoolId, 'personal-brain', 'GET');
 export const clearPersonalBrain = schoolId => personalBrainRequest(schoolId, 'personal-brain/clear', 'POST');
+
+// A principal's change to a staff member (permission, role, active state, name, phone), approved on a Zoki card.
+// The Worker checks the caller's own role and the target again, and writes with the server's key.
+export async function requestStaffChange({ schoolId, userId, operation, permission, granted, role, active, fullName, phone, requestId }) {
+  if (!isZokiClaudeConfigured()) throw Object.assign(new Error('agent-not-configured'), { code: 'agent-not-configured' });
+  const user = auth.currentUser;
+  if (!user) throw Object.assign(new Error('unauthenticated'), { code: 'unauthenticated' });
+  const headers = { 'content-type': 'application/json', authorization: `Bearer ${await user.getIdToken()}` };
+  if (appCheck) headers['x-firebase-appcheck'] = (await getToken(appCheck)).token;
+  const response = await fetch(`${zokiClaudeEndpoint()}/v1/zoki/staff-change`, {
+    method: 'POST', headers,
+    body: JSON.stringify({ schoolId, userId, operation, permission, granted, role, active, fullName, phone, requestId }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error(body.error || (response.status === 404 ? 'not-found' : 'agent-unavailable')), { code: body.error || 'agent-unavailable' });
+  return body;
+}

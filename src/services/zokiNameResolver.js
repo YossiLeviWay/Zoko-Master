@@ -1,12 +1,28 @@
 // Turns the names in a Zoki proposal into record ids, in the browser, with the user's own read permissions.
 // Zoki never sees ids and the user never has to type one: "הכיתה של יעקב" is enough.
 import { NAME_FIELDS } from '../../worker/src/zokiActionTools.js';
+import { DIRECT_PERMISSION_DEFINITIONS } from '../../functions/src/permissionCatalog.js';
+import { MANAGER_ONLY } from '../../functions/src/schoolRoleCatalog.js';
 
 const KIND = {
   classId: 'classes', taskId: 'tasks', assigneeId: 'staff', ownerId: 'staff', userId: 'staff', teacherId: 'staff',
-  teamId: 'teams', studentId: 'students', memberIds: 'staff', informIds: 'staff',
+  teamId: 'teams', studentId: 'students', memberIds: 'staff', informIds: 'staff', eventId: 'events',
 };
-const KIND_LABEL = { classes: 'כיתה', tasks: 'משימה', staff: 'איש צוות', teams: 'צוות', students: 'תלמיד/ה' };
+const KIND_LABEL = { classes: 'כיתה', tasks: 'משימה', staff: 'איש צוות', teams: 'צוות', students: 'תלמיד/ה', events: 'אירוע' };
+
+// "עריכת תלמידים" or students.update: the permission the principal named, as the key the app stores.
+const GRANTABLE = DIRECT_PERMISSION_DEFINITIONS.filter(item => !item.keys.some(key => MANAGER_ONLY.includes(key) || ['schools_manage', 'settings_edit'].includes(key)));
+export function matchPermission(value) {
+  const wanted = String(value || '').trim();
+  if (!wanted) return { error: 'missing' };
+  const byKey = GRANTABLE.find(item => item.keys.includes(wanted));
+  if (byKey) return { item: { id: byKey.key, label: byKey.label } };
+  // One row per name the screen shows; the server grants every key behind that name.
+  const list = [...new Map(GRANTABLE.map(item => [`${item.group}|${item.label}`, { id: item.key, label: item.label, group: item.group }])).values()];
+  const result = matchByName(list, wanted);
+  if (!result.error || result.error === 'many') return result;
+  return matchByWords(list, wanted, item => item.group);
+}
 
 // Hebrew quote marks, punctuation and spacing differ between what people type and what is stored.
 export function normalizeName(value) {
@@ -64,7 +80,7 @@ function explain(kind, name, result) {
   return `לא מצאתי ${what} בשם „${name}”. בדקו את השם ונסו שוב.`;
 }
 
-async function defaultLoaders(schoolId) {
+async function defaultLoaders(schoolId, uid = '') {
   const [{ collection, getDocs, query, where }, { db }, paths] = await Promise.all([
     import('firebase/firestore'), import('../firebase.js'), import('./firestore/paths.js'),
   ]);
@@ -74,7 +90,14 @@ async function defaultLoaders(schoolId) {
   return {
     classes: async () => rows(await getDocs(schoolCollection(db, schoolId, 'classes')), data => data.name).filter(item => item.data.status !== 'archived'),
     students: async () => rows(await getDocs(schoolCollection(db, schoolId, 'students')), data => data.fullName || [data.firstName, data.lastName].filter(Boolean).join(' ')),
-    tasks: async () => rows(await getDocs(schoolCollection(db, schoolId, 'tasks', 'nested')), data => data.title),
+    tasks: async () => {
+      const [nested, personal] = await Promise.all([
+        safe(getDocs(schoolCollection(db, schoolId, 'tasks', 'nested'))),
+        uid ? safe(getDocs(collection(db, 'users', uid, 'personalTasks'))) : { docs: [] },
+      ]);
+      return [...rows(nested, data => data.title), ...rows(personal, data => data.title).filter(item => !item.data.schoolId || item.data.schoolId === schoolId)];
+    },
+    events: async () => rows(await getDocs(collection(db, `events_${schoolId}`)), data => data.title),
     teams: async () => {
       const [nested, legacy] = await Promise.all([safe(getDocs(schoolCollection(db, schoolId, 'teams', 'nested'))), safe(getDocs(collection(db, `teams_${schoolId}`)))]);
       return [...new Map([...rows(nested, data => data.name), ...rows(legacy, data => data.name)].map(item => [item.id, item])).values()].filter(item => item.data.status !== 'archived');
@@ -92,9 +115,9 @@ async function defaultLoaders(schoolId) {
 }
 
 // Returns { proposal, labels } with ids filled in, or { error } with a sentence the user can act on.
-export async function resolveZokiProposal(proposal, { schoolId }, loaders) {
+export async function resolveZokiProposal(proposal, { schoolId, uid = '' }, loaders) {
   const input = { ...(proposal?.input || {}) };
-  const load = loaders || await defaultLoaders(schoolId);
+  const load = loaders || await defaultLoaders(schoolId, uid);
   const cache = new Map();
   const list = kind => { if (!cache.has(kind)) cache.set(kind, load[kind]()); return cache.get(kind); };
   const labels = {};
@@ -134,7 +157,12 @@ export async function resolveZokiProposal(proposal, { schoolId }, loaders) {
     if (!given && !name) continue;
     // A student name on a read is matched later by the reader itself.
     if (idKey === 'studentId' && proposal.tool === 'read_attendance' && !given) continue;
-    const records = await list(kind);
+    let records = await list(kind);
+    // Two events may share a title: the date the person gave picks the one they mean.
+    if (kind === 'events' && /^\d{4}-\d{2}-\d{2}$/u.test(input.eventDate || '')) {
+      const onDay = records.filter(item => String(item.data?.date || '').slice(0, 10) === input.eventDate);
+      if (onDay.length) records = onDay;
+    }
     const byId = given && records.find(item => item.id === given);
     // The model sometimes puts the name in the id field: treat an unknown id as a name.
     let result = byId ? { item: byId } : matchByName(records, name || given);
@@ -148,6 +176,15 @@ export async function resolveZokiProposal(proposal, { schoolId }, loaders) {
     input[idKey] = result.item.id;
     labels[result.item.id] = result.item.label;
   }
+
+  if (proposal?.tool === 'set_staff_permission' && input.permission) {
+    const result = matchPermission(input.permission);
+    if (result.error === 'many') return { error: `יש כמה הרשאות שמתאימות ל„${input.permission}”: ${result.options.join(', ')}. כתבו את שם ההרשאה המלא.` };
+    if (result.error) return { error: `לא מצאתי הרשאה בשם „${input.permission}”. את רשימת ההרשאות המלאה אפשר לראות בניהול צוות.` };
+    input.permission = result.item.id;
+    labels[result.item.id] = `„${result.item.label}”`;
+  }
+  delete input.eventDate;
 
   // An attendance edit names a class, not a sheet file: find that class's sheet and the status by its label.
   if (['edit_attendance_cell', 'edit_attendance_note'].includes(proposal?.tool)) {

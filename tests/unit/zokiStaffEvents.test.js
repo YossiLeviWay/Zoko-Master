@@ -24,10 +24,12 @@ test('only a manager can change staff, and nobody can lock themselves out or del
   assert.match(card.lines.join('\n'), /אין מחיקה/);
   const calls = [];
   const saved = await runZokiAction(card, { schoolId: '0Le4ldc5W0MiFc663GwK', actor, manager: true }, {
-    updateStaff: async input => { calls.push(input); },
+    // On the free Firebase plan there are no Cloud Functions: the change goes to Zuki's server, which checks the role again.
+    staffChange: async input => { calls.push(input); return { ok: true }; },
   });
   assert.equal(saved.saved, true);
-  assert.equal(calls[0].accountStatus, 'disabled');
+  assert.equal(calls[0].operation, 'active');
+  assert.equal(calls[0].active, false);
   assert.equal(calls[0].userId, 'teacher1');
   const blockedCard = prepareZokiAction({ tool: 'add_staff', input: { fullName: 'דנה לוי', email: 'dana@school.test' } }, { manager: false });
   const blocked = await runZokiAction(blockedCard, { schoolId: '0Le4ldc5W0MiFc663GwK', actor, manager: false }, {
