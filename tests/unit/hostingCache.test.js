@@ -23,3 +23,19 @@ test('index.html is not cached, hashed assets stay immutable, and no service wor
   assert.match(killer, /unregister\(/u);
   assert.doesNotMatch(killer, /\.register\(/u);
 });
+
+test('both security policies let App Check reach reCAPTCHA Enterprise', () => {
+  const hosting = JSON.parse(readFileSync(new URL('../../firebase.json', import.meta.url))).hosting;
+  const header = hosting.headers.filter(rule => rule.source === '**').at(-1)?.headers.find(item => item.key === 'Content-Security-Policy')?.value || '';
+  const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+  const meta = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/u)?.[1] || '';
+  // Google's list for reCAPTCHA Enterprise: script-src, frame-src and connect-src.
+  for (const policy of [header, meta]) {
+    const directive = name => policy.split(';').map(part => part.trim()).find(part => part.startsWith(`${name} `)) || '';
+    assert.match(directive('script-src'), /https:\/\/www\.google\.com\/recaptcha\//u);
+    assert.match(directive('script-src'), /https:\/\/www\.gstatic\.com\/recaptcha\//u);
+    assert.match(directive('frame-src'), /https:\/\/www\.google\.com\/recaptcha\//u);
+    assert.match(directive('frame-src'), /https:\/\/recaptcha\.google\.com\/recaptcha\//u);
+    assert.match(directive('connect-src'), /https:\/\/www\.google\.com\/recaptcha\//u);
+  }
+});
