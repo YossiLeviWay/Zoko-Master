@@ -489,7 +489,7 @@ function ScopedZokiPage({ embedded = false, onMinimize = () => undefined }) {
       const problems = [];
       let localList = '';
       for (const proposal of proposed) {
-        const resolved = await resolveZokiProposal(proposal, { schoolId }).catch(() => ({ error: 'לא הצלחתי לקרוא את הרשומות כדי לזהות את השם. נסו שוב.' }));
+        const resolved = await resolveZokiProposal(proposal, { schoolId, uid: currentUser.uid }).catch(() => ({ error: 'לא הצלחתי לקרוא את הרשומות כדי לזהות את השם. נסו שוב.' }));
         if (resolved.error) { problems.push(proposed.length > 1 && proposal.input?.title ? `${proposal.input.title}: ${resolved.error}` : resolved.error); continue; }
         const card = labelCard(prepareZokiAction(resolved.proposal, { permissions, manager: canManage, actorId: currentUser.uid }), resolved.labels);
         // A list is read and shown right away, in the browser only. It is kept out of what is sent to the model.

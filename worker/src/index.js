@@ -2,6 +2,7 @@ import { TOOL_SCHEMAS, buildClaudeRequest, callClaude, heldCapabilities } from '
 import { libraryConfigured, libraryContext, librarySources, searchLibrary, tokenMatches, upsertPassages, validItems } from './library.js';
 import { V1_TOOLS, guardProposals } from './zokiActionTools.js';
 import { managerCapabilityKeys, offeredCapabilityKeys, runClaudeRounds } from './zokiToolRound.js';
+import { parseStaffChange, staffChangePlan, staffChangeProblem, toolCapabilityKeys } from './zokiStaffChange.js';
 import { allowedTools } from '../../functions/src/roleAgents.js';
 import { appendLearningLog, buildSchoolContext, claudeLimitFor, dailyLimitFor, dayKey, learningLogLine, looksLikeAction, replyWithStoredMemory, secondsToMidnight, teachingNote, toolSpecs, validatedProposal, withoutMilestoneRetraction } from './zokiTurn.js';
 import { askLocalTiered, buildLocalRequest, localModelConfigured, parseLocalResponse, routeLocalAction, streamLocalTiered } from './localModel.js';
@@ -433,7 +434,9 @@ async function actorContext(request, env, schoolId) {
   if (!schools.has(schoolId) || ['disabled', 'pending', 'deleting'].includes(data.accountStatus)) throw new Error('permission-denied');
   const schoolRole = data.rolesBySchool?.[schoolId] || data.role || 'viewer';
   const jobTitle = data.jobTitlesBySchool?.[schoolId] || data.jobTitle || data.roleName || '';
+  const roleIds = (data.customRoleAssignments?.[schoolId] || (schools.size === 1 ? data.customRoleIds : []) || []).filter(id => typeof id === 'string' && /^[\w-]{1,128}$/u.test(id)).slice(0, 20);
   return { ...actor, fullName: data.fullName || 'איש צוות', role: schoolRole, accessProfile: data.accessProfilesBySchool?.[schoolId] || null, manager: ['principal', 'institution_manager'].includes(schoolRole),
+    permissions: data.permissions && typeof data.permissions === 'object' ? data.permissions : {}, roleIds,
     // Shown to Zoki as "who is in front of you"; never trusted for permissions.
     person: { fullName: data.fullName || '', jobTitle, role: schoolRole, responsibilityAreas: data.responsibilityAreas || [], subjects: data.subjects || [] } };
 }
@@ -747,7 +750,14 @@ async function handle(request, env, ctx) {
     // ZOKI_PROVIDER: "local" = school model only, "claude" = Claude only, anything else = Claude first, school model as the fallback.
     const usage = await chargeUsage(env, actor, schoolId);
     const held = heldCapabilities(actor.accessProfile);
-    const serverHeld = actor.manager ? [...new Set([...held, ...managerCapabilityKeys()])] : held;
+    // Tools follow every permission the person holds, read on the server from their own records.
+    // Custom roles live in roles_{schoolId} (the app's legacy data mode) or schools/{schoolId}/roleDefinitions.
+    const readRole = id => firestore(request, env, `roles_${encodeURIComponent(schoolId)}/${id}`)
+      .catch(() => firestore(request, env, `schools/${encodeURIComponent(schoolId)}/roleDefinitions/${id}`))
+      .then(document => fieldsOf(document)).catch(() => null);
+    const roles = actor.manager ? [] : await Promise.all(actor.roleIds.map(readRole));
+    const toolKeys = toolCapabilityKeys({ accessProfile: actor.accessProfile, permissions: actor.permissions, roles });
+    const serverHeld = actor.manager ? [...new Set([...toolKeys, ...managerCapabilityKeys()])] : toolKeys;
     const offered = offeredCapabilityKeys(serverHeld, body.permissionKeys);
     const lastQuestion = [...(body.messages || [])].reverse().find(item => item?.role === 'user')?.content || '';
     const earlierQuestion = [...(body.messages || [])].reverse().filter(item => item?.role === 'user')[1]?.content || '';
@@ -818,6 +828,38 @@ async function handle(request, env, ctx) {
       return json({ ...parseLocalResponse(await askLocalTiered(env, payload)), agent: profile.name }, 200, cors(request, env));
     }
     throw new Error('agent-not-configured');
+  }
+  // A principal's change to one staff member, approved on a Zoki card. Checked here again and written with the server's key,
+  // because Spark has no Cloud Functions and the rules never let one user write another user's permissions.
+  if (url.pathname === '/v1/zoki/staff-change' && request.method === 'POST') {
+    if (!adminReady(env)) throw new Error('agent-not-configured');
+    const change = parseStaffChange(body);
+    if (!change || !/^[\w-]{1,128}$/u.test(schoolId)) throw new Error('invalid-input');
+    if (!actor.manager) throw new Error('permission-denied');
+    const receiptPath = `schools/${schoolId}/zokiStaffAudit/${change.requestId}`;
+    if (await adminGet(env, receiptPath)) return json({ ok: true, repeated: true }, 200, cors(request, env));
+    const targetDocument = await adminGet(env, `users/${change.userId}`);
+    const target = targetDocument ? fieldsOf(targetDocument) : null;
+    const problem = staffChangeProblem({ actor, target, schoolId, change });
+    if (problem) throw new Error(problem);
+    const plan = staffChangePlan({ target, schoolId, change });
+    const name = path => `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${path}`;
+    const fields = values => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, firestoreValue(value)]));
+    const stamp = fieldPathName => [{ fieldPath: fieldPathName, setToServerValue: 'REQUEST_TIME' }];
+    const writes = [{
+      update: { name: name(`users/${change.userId}`), fields: fields(plan.updates) },
+      updateMask: { fieldPaths: plan.mask }, updateTransforms: stamp('updatedAt'),
+      // Nothing changed the record since it was checked above.
+      currentDocument: { updateTime: targetDocument.updateTime },
+    }];
+    if (plan.membershipRole && await adminGet(env, `schools/${schoolId}/memberships/${change.userId}`)) {
+      writes.push({ update: { name: name(`schools/${schoolId}/memberships/${change.userId}`), fields: fields({ role: plan.membershipRole }) }, updateMask: { fieldPaths: ['role'] }, updateTransforms: stamp('updatedAt'), currentDocument: { exists: true } });
+    }
+    const { requestId, userId, ...what } = change;
+    writes.push({ update: { name: name(receiptPath), fields: fields({ actorId: actor.uid, userId, schoolId, ...what, previous: plan.previous, source: 'zoki' }) }, updateTransforms: stamp('createdAt'), currentDocument: { exists: false } });
+    await adminCommit(env, writes);
+    console.log('zoki-staff-change', change.operation);
+    return json({ ok: true, previous: plan.previous }, 200, cors(request, env));
   }
   // What Zoki knows about the person asking. Only ever the caller's own brain: there is no way to name another user.
   if (url.pathname === '/v1/zoki/personal-brain' && request.method === 'GET') {

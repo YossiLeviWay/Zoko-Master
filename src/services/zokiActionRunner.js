@@ -2,13 +2,15 @@ import { calendarDateFields } from '../utils/calendarInteractions.js';
 import { summarizeStudentAttendance } from './studentAttendanceSummary.js';
 import { applyDashboardLayout } from '../utils/dashboardWidgets.js';
 import { releaseActionWrite, reserveActionWrite, summarizeAttendance } from '../utils/zokiActions.js';
+import { academicYearForDate } from '../utils/academicYears.js';
+import { schoolJobTitle } from '../utils/staffManagement.js';
 
 const denied = text => ({ saved: false, text });
 const undoOf = (card, tool, fields) => ({ tool, allowed: true, write: true, fields, lines: ['ביטול הפעולה'], requestId: `${card.requestId}_undo` });
 const undoCreated = (card, kind, id) => (id ? undoOf(card, 'undo_created', { kind, id }) : null);
 
 async function defaultDeps() {
-  const [{ collection, doc, getDoc, getDocs, query, where, addDoc, deleteDoc, updateDoc, arrayRemove }, { db }, attendance, classes, paths, tasks, teams, staffApi] = await Promise.all([
+  const [{ collection, doc, getDoc, getDocs, query, where, addDoc, deleteDoc, setDoc, updateDoc, arrayRemove }, { db }, attendance, classes, paths, tasks, teams, staffApi, lifecycle, deletion, staffRepo, years, worker] = await Promise.all([
     import('firebase/firestore'),
     import('../firebase.js'),
     import('./firestore/attendanceRepository.js'),
@@ -17,6 +19,11 @@ async function defaultDeps() {
     import('./firestore/taskRepository.js'),
     import('./firestore/teamRepository.js'),
     import('./adminUserService.js'),
+    import('./firestore/studentLifecycleRepository.js'),
+    import('./firestore/studentDeletionRepository.js'),
+    import('./firestore/staffManagementRepository.js'),
+    import('./firestore/academicYearRepository.js'),
+    import('./zokiClaudeService.js'),
   ]);
   const { saveAttendanceCell } = attendance;
   const { createClass, updateClass } = classes;
@@ -44,6 +51,36 @@ async function defaultDeps() {
     deleteTeam: (schoolId, id) => deleteDoc(schoolDoc(db, schoolId, 'teams', id)),
     removeTeamMembers: (schoolId, teamId, memberIds) => updateDoc(schoolDoc(db, schoolId, 'teams', teamId), { memberIds: arrayRemove(...memberIds) }),
     revokeStaff: input => staffApi.manageStaffInvitation(input),
+    // Spark-safe: the same rule-checked transaction the staff screen uses.
+    changeStaffMember: input => staffRepo.changeStaffMember({ db, confirmed: true, ...input }),
+    // Role, permission, active state, name and phone: checked and written by the Worker with the server's own key.
+    staffChange: input => worker.requestStaffChange(input),
+    createStudent: input => classes.createStudent({ db, ...input }),
+    updateStudent: input => classes.updateStudent({ db, ...input }),
+    addStudentNote: input => classes.addStudentNote({ db, ...input }),
+    transferStudent: input => lifecycle.transferEnrollmentWithinYear({ db, ...input }),
+    changeStudentStatus: input => lifecycle.changeEnrollmentStatus({ db, ...input }),
+    deleteStudent: input => deletion.permanentlyDeleteStudent(input),
+    studentContext: async (schoolId, studentId) => {
+      const snap = await getDoc(schoolDoc(db, schoolId, 'students', studentId));
+      if (!snap.exists()) return null;
+      const student = { id: snap.id, ...snap.data() };
+      const classSnap = student.classId ? await getDoc(schoolDoc(db, schoolId, 'classes', student.classId)).catch(() => null) : null;
+      const currentClass = classSnap?.exists() ? { id: classSnap.id, ...classSnap.data() } : null;
+      const yearId = String(student.currentEnrollmentId || '').split('__')[1] || currentClass?.academicYearId || years.academicYearIdFromLegacy(student.academicYear || currentClass?.academicYear);
+      let enrollment = null;
+      if (yearId) {
+        const enrollmentSnap = await getDoc(schoolDoc(db, schoolId, 'studentEnrollments', lifecycle.studentEnrollmentId(student.id, yearId))).catch(() => null);
+        enrollment = enrollmentSnap?.exists() ? { id: enrollmentSnap.id, ...enrollmentSnap.data() } : lifecycle.enrollmentFromStudent({ student, classItem: currentClass, academicYearId: yearId });
+      }
+      return { student, enrollment, currentClass };
+    },
+    getEvent: async (schoolId, id) => {
+      const snap = await getDoc(doc(db, `events_${schoolId}`, id));
+      return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+    },
+    updateEvent: (schoolId, id, patch) => updateDoc(doc(db, `events_${schoolId}`, id), patch),
+    restoreEvent: (schoolId, id, data) => setDoc(doc(db, `events_${schoolId}`, id), data),
     getDashboard: async uid => {
       const snap = await getDoc(doc(db, 'users', uid));
       return snap.exists() ? (snap.data().dashboardPreferences?.widgets || []) : [];
@@ -88,9 +125,11 @@ async function defaultDeps() {
       const snap = await getDoc(schoolDoc(db, schoolId, 'classes', classId));
       return snap.exists() ? snap.data() : null;
     },
-    getTask: async (schoolId, taskId) => {
-      const nested = await getDoc(schoolDoc(db, schoolId, 'tasks', taskId));
-      if (nested.exists()) return { id: nested.id, ...nested.data(), _source: 'organization' };
+    getTask: async (schoolId, taskId, uid) => {
+      const nested = await getDoc(schoolDoc(db, schoolId, 'tasks', taskId)).catch(() => null);
+      if (nested?.exists()) return { id: nested.id, ...nested.data(), _source: 'organization' };
+      const personal = uid ? await getDoc(doc(db, 'users', uid, 'personalTasks', taskId)).catch(() => null) : null;
+      if (personal?.exists() && (!personal.data().schoolId || personal.data().schoolId === schoolId)) return { id: personal.id, ...personal.data(), _source: 'personal' };
       return null;
     },
     overviewData: async ({ schoolId, kind, id }) => {
@@ -231,6 +270,15 @@ export async function runZokiAction(card, context, deps) {
     if (card.write) releaseActionWrite(schoolId, actor.uid, card.requestId);
     const code = String(error?.code || error?.message || '');
     if (code.includes('CLASS_EXISTS')) return denied('כיתה בשם הזה כבר קיימת בשנת הלימודים. לא נשמר עותק נוסף.');
+    if (code.includes('STUDENT_NOT_ARCHIVED')) return denied('אפשר למחוק לצמיתות רק תלמיד שכבר בארכיון או שפרש. לא נמחק דבר.');
+    if (code.includes('CROSS_YEAR_TRANSFER')) return denied('אפשר להעביר תלמיד רק לכיתה באותה שנת לימודים. לא נשמר דבר.');
+    if (code.includes('AMBIGUOUS_ACADEMIC_YEAR')) return denied('לא הצלחתי לזהות את שנת הלימודים של הכיתה. לא נשמר דבר.');
+    if (code.includes('stale-proposal')) return denied('הפרטים השתנו מאז ההצעה. בקשו מזוקי שוב.');
+    if (code.includes('staff-protected')) return denied('אפשר לשנות דרך זוקי רק אנשי צוות רגילים (צופה או עורך), לא מנהלים ולא את עצמך. לא נשמר דבר.');
+    if (code.includes('permission-not-allowed')) return denied('את ההרשאה הזו אפשר לתת רק ממסך ההרשאות. לא נשמר דבר.');
+    if (code.includes('staff-not-found')) return denied('איש הצוות לא נמצא. לא נשמר דבר.');
+    if (code.includes('multi-school')) return denied('איש הצוות שייך לכמה בתי ספר, ולכן השבתה תחסום אותו בכולם. אפשר להסיר את הגישה שלו לבית הספר הזה במקום. לא נשמר דבר.');
+    if (/agent-not-configured|not-found|unreachable|Failed to fetch|NetworkError/iu.test(code)) return denied('השרת של זוקי לא זמין כרגע לשינוי הזה. לא נשמר דבר.');
     if (/permission-denied|PERMISSION_DENIED/iu.test(code)) return denied('אין הרשאה לשמור את זה. לא נשמר דבר.');
     return denied('השמירה נדחתה. לא נשמר דבר.');
   }
@@ -285,19 +333,19 @@ async function perform(card, context, io) {
     return { saved: true, text: card.tool === 'create_follow_up' ? 'המעקב נשמר.' : 'המשימה נשמרה.', undo: undoCreated(card, kind, created?.id || (kind === 'personal_task' ? `quick_${card.requestId}` : '')) };
   }
   if (card.tool === 'update_task_fields') {
-    const task = await io.getTask(schoolId, fields.taskId);
+    const task = await io.getTask(schoolId, fields.taskId, actor.uid);
     if (!task) return denied('המשימה לא נמצאה. לא נשמר דבר.');
     await io.updateTask({ db: io.db, schoolId, uid: actor.uid, task, input: fields });
     return { saved: true, text: 'המשימה עודכנה.', undo: { ...card, fields: { taskId: fields.taskId, title: task.title, description: task.description, dueDate: task.dueDate }, requestId: `${card.requestId}_undo` } };
   }
   if (card.tool === 'set_task_status') {
-    const task = await io.getTask(schoolId, fields.taskId);
+    const task = await io.getTask(schoolId, fields.taskId, actor.uid);
     if (!task) return denied('המשימה לא נמצאה. לא נשמר דבר.');
     await io.updateTaskStatus({ db: io.db, schoolId, uid: actor.uid, task, status: fields.status });
     return { saved: true, text: 'הסטטוס נשמר.', undo: { ...card, fields: { taskId: fields.taskId, status: task.status }, requestId: `${card.requestId}_undo` } };
   }
   if (card.tool === 'set_task_assignee') {
-    const task = await io.getTask(schoolId, fields.taskId);
+    const task = await io.getTask(schoolId, fields.taskId, actor.uid);
     if (!task) return denied('המשימה לא נמצאה. לא נשמר דבר.');
     await io.updateTaskAssignee({ db: io.db, schoolId, task, staffId: fields.assigneeId, assigned: fields.assigned, actorId: actor.uid });
     return { saved: true, text: 'השיוך נשמר.', undo: undoOf(card, 'set_task_assignee', { ...fields, assigned: !fields.assigned }) };
@@ -324,29 +372,119 @@ async function perform(card, context, io) {
     await io.addSchoolTeamMembers({ db: io.db, schoolId, teamId: fields.teamId, memberIds: fields.memberIds });
     return { saved: true, text: 'החברים נוספו.', undo: undoOf(card, 'remove_team_members', fields) };
   }
-  if (['add_staff', 'update_staff', 'set_staff_role', 'set_staff_permission', 'deactivate_staff'].includes(card.tool)) {
+  if (['add_staff', 'update_staff', 'set_staff_role', 'set_staff_permission', 'deactivate_staff', 'remove_staff'].includes(card.tool)) {
     if (!context.manager) return denied('אין הרשאה לנהל סגל. לא נשמר דבר.');
-    if (fields.userId && fields.userId === actor.uid && card.tool !== 'update_staff') return denied('אי אפשר לנעול את עצמך. לא נשמר דבר.');
+    if (fields.userId && fields.userId === actor.uid) return denied('את הפרטים וההרשאות שלך אי אפשר לשנות דרך זוקי. לא נשמר דבר.');
     if (card.tool === 'add_staff') {
       const invite = await io.createStaff({ schoolId, fullName: fields.fullName, email: fields.email, role: fields.role });
       return { saved: true, text: 'ההזמנה נשמרה. לא נשמרה סיסמה.', undo: undoCreated(card, 'staff_invite', invite?.invitationId) };
     }
+    if (card.tool === 'remove_staff') {
+      await io.changeStaffMember({ actorId: actor.uid, schoolId, userId: fields.userId, operation: 'remove', requestId: card.requestId });
+      return { saved: true, text: 'הגישה של איש הצוות לבית הספר הוסרה. החשבון עצמו לא נמחק.' };
+    }
     if (card.tool === 'update_staff') {
       const previous = card.previous || await io.getStaff?.(fields.userId);
-      await io.updateStaff({ schoolId, ...fields });
-      return { saved: true, text: 'פרטי איש הצוות נשמרו.', undo: previous ? undoOf(card, 'update_staff', { userId: fields.userId, fullName: previous.fullName, phone: previous.phone, jobTitle: previous.jobTitle, previous }) : null };
+      if (fields.jobTitle) {
+        await io.changeStaffMember({ actorId: actor.uid, schoolId, userId: fields.userId, operation: 'jobTitle', title: fields.jobTitle, expectedTitle: previous ? schoolJobTitle(previous, schoolId) : '', requestId: `${card.requestId}_title` });
+      }
+      if (fields.fullName || fields.phone) {
+        await io.staffChange({ schoolId, userId: fields.userId, operation: 'profile', fullName: fields.fullName, phone: fields.phone, requestId: `${card.requestId}_profile` });
+      }
+      const undoFields = previous ? Object.fromEntries([['userId', fields.userId], ...['fullName', 'phone'].filter(key => fields[key] && previous[key]).map(key => [key, previous[key]]), ...(fields.jobTitle && schoolJobTitle(previous, schoolId) ? [['jobTitle', schoolJobTitle(previous, schoolId)]] : [])]) : null;
+      return { saved: true, text: 'פרטי איש הצוות נשמרו.', undo: undoFields && Object.keys(undoFields).length > 1 ? undoOf(card, 'update_staff', undoFields) : null };
     }
     if (card.tool === 'set_staff_role') {
-      const previous = card.previousRole || (await io.getStaff?.(fields.userId))?.role;
-      await io.setStaffRole({ schoolId, userId: fields.userId, role: fields.role });
-      return { saved: true, text: 'התפקיד נשמר.', undo: previous && previous !== fields.role ? undoOf(card, 'set_staff_role', { userId: fields.userId, role: previous, previousRole: fields.role }) : null };
+      const result = await io.staffChange({ schoolId, userId: fields.userId, operation: 'role', role: fields.role, requestId: card.requestId });
+      const previous = card.previousRole || result?.previous?.role;
+      return { saved: true, text: 'התפקיד נשמר.', undo: previous && previous !== fields.role ? undoOf(card, 'set_staff_role', { userId: fields.userId, role: previous }) : null };
     }
     if (card.tool === 'set_staff_permission') {
-      await io.updateStaff({ schoolId, userId: fields.userId, permissions: { [fields.permission]: fields.granted } });
-      return { saved: true, text: 'ההרשאה נשמרה.', undo: { ...card, fields: { ...fields, granted: !fields.granted }, requestId: `${card.requestId}_undo` } };
+      const result = await io.staffChange({ schoolId, userId: fields.userId, operation: 'permission', permission: fields.permission, granted: fields.granted, requestId: card.requestId });
+      const had = result?.previous?.granted;
+      return { saved: true, text: fields.granted ? 'ההרשאה ניתנה. היא תיכנס לתוקף בכניסה הבאה של איש הצוות או ברענון הדף.' : 'ההרשאה הוסרה.', undo: had === fields.granted ? null : undoOf(card, 'set_staff_permission', { ...fields, granted: !fields.granted }) };
     }
-    await io.updateStaff({ schoolId, userId: fields.userId, accountStatus: fields.active ? 'active' : 'disabled' });
-    return { saved: true, text: fields.active ? 'איש הצוות הופעל.' : 'איש הצוות הושבת. החשבון לא נמחק.', undo: { ...card, fields: { ...fields, active: !fields.active }, requestId: `${card.requestId}_undo` } };
+    await io.staffChange({ schoolId, userId: fields.userId, operation: 'active', active: fields.active, requestId: card.requestId });
+    return { saved: true, text: fields.active ? 'איש הצוות הופעל.' : 'איש הצוות הושבת. החשבון לא נמחק.', undo: undoOf(card, 'deactivate_staff', { ...fields, active: !fields.active }) };
+  }
+  if (card.tool === 'create_student') {
+    const classItem = await io.getClass(schoolId, fields.classId);
+    if (!classItem) return denied('הכיתה לא נמצאה. לא נשמר דבר.');
+    const { classId, ...input } = fields;
+    const studentId = await io.createStudent({ schoolId, actor, input: { ...input, joinedAt: input.joinedAt || new Date().toISOString().slice(0, 10) }, classItem: { id: classId, ...classItem } });
+    return { saved: true, text: 'התלמיד/ה נוסף/ה לכיתה.', undo: studentId ? undoOf(card, 'set_student_status', { studentId, status: 'archived', reason: 'ביטול הוספה' }) : null };
+  }
+  if (['update_student', 'transfer_student', 'set_student_status', 'add_student_note', 'delete_student'].includes(card.tool)) {
+    if (card.tool === 'delete_student') {
+      if (!context.manager) return denied('מחיקה לצמיתות שמורה למנהל. לא נמחק דבר.');
+      await io.deleteStudent({ schoolId, studentId: fields.studentId });
+      return { saved: true, text: 'התלמיד/ה נמחק/ה לצמיתות.' };
+    }
+    if (card.tool === 'add_student_note') {
+      await io.addStudentNote({ schoolId, actor, studentId: fields.studentId, content: fields.content, type: 'general', visibility: fields.visibility });
+      return { saved: true, text: 'ההערה נשמרה בתיק.' };
+    }
+    const found = await io.studentContext(schoolId, fields.studentId);
+    if (!found) return denied('התלמיד/ה לא נמצא/ה. לא נשמר דבר.');
+    const { student, enrollment, currentClass } = found;
+    const today = new Date().toISOString().slice(0, 10);
+    if (card.tool === 'update_student') {
+      const { studentId, ...changes } = fields;
+      const input = { ...student, ...changes, fullName: changes.firstName || changes.lastName ? '' : student.fullName };
+      await io.updateStudent({ schoolId, actor, student, input, classItem: currentClass });
+      const before = Object.fromEntries(Object.keys(changes).map(key => [key, student[key] || '']));
+      return { saved: true, text: 'פרטי התלמיד/ה עודכנו.', undo: undoOf(card, 'update_student', { studentId, ...before }) };
+    }
+    if (card.tool === 'transfer_student') {
+      const nextClass = await io.getClass(schoolId, fields.classId);
+      if (!nextClass) return denied('כיתת היעד לא נמצאה. לא נשמר דבר.');
+      if (!enrollment) return denied('לא הצלחתי לזהות את שנת הלימודים של התלמיד/ה. לא נשמר דבר.');
+      if (currentClass?.id === fields.classId) return denied('התלמיד/ה כבר בכיתה הזו.');
+      await io.transferStudent({ schoolId, actor, student, enrollment, nextClass: { id: fields.classId, ...nextClass }, effectiveDate: today, reason: fields.reason || 'העברה דרך זוקי' });
+      return { saved: true, text: 'התלמיד/ה הועבר/ה לכיתה החדשה. ההיסטוריה נשמרה.', undo: currentClass ? undoOf(card, 'transfer_student', { studentId: student.id, classId: currentClass.id, reason: 'ביטול העברה' }) : null };
+    }
+    const year = academicYearForDate(new Date());
+    await io.changeStudentStatus({
+      schoolId, actor, status: fields.status, effectiveDate: today,
+      selections: [{ student, enrollment, currentClass, academicYear: enrollment ? { id: enrollment.academicYearId, label: enrollment.academicYearLabel || '' } : undefined }],
+      reason: fields.reason || (fields.status === 'active' ? '' : 'עודכן דרך זוקי'), note: fields.note || '',
+      graduationYear: fields.status === 'graduated' ? String(year?.gregorianEndYear ?? year?.endYear ?? '') : '',
+    });
+    const previous = student.status && student.status !== fields.status ? student.status : (fields.status === 'active' ? '' : 'active');
+    return { saved: true, text: fields.status === 'active' ? 'התלמיד/ה הוחזר/ה לפעילות.' : 'המצב עודכן. המידע ההיסטורי נשמר.', undo: previous && previous !== 'completed' ? undoOf(card, 'set_student_status', { studentId: student.id, status: previous }) : null };
+  }
+  if (card.tool === 'delete_task') {
+    const task = await io.getTask(schoolId, fields.taskId, actor.uid);
+    if (!task) return denied('המשימה לא נמצאה. לא נמחק דבר.');
+    await io.deleteTask({ db: io.db, schoolId, uid: actor.uid, task });
+    return { saved: true, text: 'המשימה נמחקה.' };
+  }
+  if (card.tool === 'update_calendar_event') {
+    const event = await io.getEvent(schoolId, fields.eventId);
+    if (!event) return denied('האירוע לא נמצא. לא נשמר דבר.');
+    const { eventId, date, ...rest } = fields;
+    await io.updateEvent(schoolId, eventId, { ...rest, ...(date ? calendarDateFields(date) : {}), updatedBy: actor.uid });
+    const before = Object.fromEntries(Object.keys(fields).filter(key => key !== 'eventId').map(key => [key, key === 'date' ? String(event.date || '').slice(0, 10) : (event[key] || '')]));
+    return { saved: true, text: 'האירוע עודכן.', undo: undoOf(card, 'update_calendar_event', { eventId, ...before }) };
+  }
+  if (card.tool === 'delete_calendar_event') {
+    const event = await io.getEvent(schoolId, fields.eventId);
+    if (!event) return denied('האירוע לא נמצא. לא נמחק דבר.');
+    await io.deleteEvent(schoolId, fields.eventId);
+    const { id: eventId, ...data } = event;
+    return { saved: true, text: 'האירוע נמחק מהגאנט.', undo: undoOf(card, 'restore_event', { eventId, data }) };
+  }
+  if (card.tool === 'restore_event') {
+    await io.restoreEvent(schoolId, fields.eventId, fields.data);
+    return { saved: true, text: 'הפעולה בוטלה.' };
+  }
+  if (card.tool === 'archive_class') {
+    await io.archiveClass({ db: io.db, schoolId, actor, classItem: { id: fields.classId }, archived: fields.archived });
+    return { saved: true, text: fields.archived ? 'הכיתה הועברה לארכיון.' : 'הכיתה הוחזרה מהארכיון.', undo: undoOf(card, 'archive_class', { classId: fields.classId, archived: !fields.archived }) };
+  }
+  if (card.tool === 'delete_team') {
+    await io.deleteTeam(schoolId, fields.teamId);
+    return { saved: true, text: 'הצוות נמחק.' };
   }
   if (card.tool === 'set_dashboard_layout') {
     const previous = await io.getDashboard(actor.uid);
@@ -363,7 +501,8 @@ async function perform(card, context, io) {
   }
   if (card.tool === 'remove_team_members') {
     await io.removeTeamMembers(schoolId, fields.teamId, fields.memberIds);
-    return { saved: true, text: 'הפעולה בוטלה.' };
+    if (String(card.requestId || '').endsWith('_undo')) return { saved: true, text: 'הפעולה בוטלה.' };
+    return { saved: true, text: 'החברים הוצאו מהצוות.', undo: undoOf(card, 'add_team_members', fields) };
   }
   if (card.tool === 'undo_created') {
     if (fields.kind === 'personal_task') await io.deleteTask({ db: io.db, schoolId, uid: actor.uid, task: { id: fields.id, _source: 'personal' } });

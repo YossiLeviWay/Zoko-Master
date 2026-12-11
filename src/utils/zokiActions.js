@@ -15,6 +15,15 @@ const ids = values => [...new Set((Array.isArray(values) ? values : String(value
 
 const spec = (keys, write, sanitize, lines) => ({ keys, write, sanitize, lines });
 
+export const STUDENT_STATUS_LABELS = Object.freeze({
+  archived: 'העברה לארכיון', withdrawn: 'סימון כפורש/ת', dropout: 'סימון כנושר/ת', transferred: 'סימון כעבר/ה בית ספר', graduated: 'הפיכה לבוגר/ת', active: 'החזרה לפעילות',
+});
+// The same key the students screen asks for each change of status.
+const STUDENT_STATUS_KEYS = Object.freeze({
+  archived: ['students.archive', 'students_archive'], withdrawn: ['students.markWithdrawn'], dropout: ['students.markWithdrawn', 'students.markDropout'],
+  transferred: ['students.markWithdrawn'], graduated: ['students.markGraduate'], active: ['students.restore'],
+});
+
 const SPECS = {
   create_personal_task: spec(['tasks.create'], true, input => {
     const title = text(input.title, 180);
@@ -158,6 +167,67 @@ const SPECS = {
     const index = Number.isInteger(Number(input.index)) ? Number(input.index) : 0;
     return { value: { op, type, path: text(input.path, 80), title: text(input.title, 60), size: input.size === 'half' ? 'half' : 'full', index, direction: input.direction === 'up' ? 'up' : 'down' } };
   }, fields => [`דשבורד: ${fields.op}`, fields.type, fields.path].filter(Boolean)),
+  remove_staff: spec(['staff.remove', 'staff_delete', 'staff_edit'], true, input => (id(input.userId) ? { value: { userId: id(input.userId) } } : { error: 'חסר איש צוות.' }),
+    fields => [`הסרת הגישה של ${fields.userId} לבית הספר`, 'החשבון עצמו לא נמחק.']),
+  create_student: spec(['students.create', 'students_create'], true, input => {
+    const firstName = text(input.firstName, 60);
+    const lastName = text(input.lastName, 60);
+    const classId = id(input.classId);
+    if (firstName.length < 1 || lastName.length < 1 || !classId) return { error: 'חסרים שם פרטי, שם משפחה או כיתה.' };
+    return { value: { firstName, lastName, classId, idNumber: text(input.idNumber, 20), phone: text(input.phone, 32), parentPhone: text(input.parentPhone, 32), joinedAt: day(input.joinedAt) } };
+  }, fields => [`תלמיד/ה חדש/ה: ${fields.firstName} ${fields.lastName}`, `כיתה: ${fields.classId}`, fields.idNumber && `מספר מזהה: ${fields.idNumber}`, fields.phone && `טלפון: ${fields.phone}`, fields.parentPhone && `טלפון הורה: ${fields.parentPhone}`, fields.joinedAt && `הצטרפות: ${fields.joinedAt}`]),
+  update_student: spec(['students.update', 'students_update', 'students.edit', 'students_edit'], true, input => {
+    const studentId = id(input.studentId);
+    if (!studentId) return { error: 'לא זוהה תלמיד.' };
+    const value = { studentId };
+    for (const [key, max] of [['firstName', 60], ['lastName', 60], ['idNumber', 20], ['phone', 32], ['parentPhone', 32]]) if (input[key]) value[key] = text(input[key], max);
+    if (Object.keys(value).length < 2) return { error: 'לא נבחר שדה לעדכון.' };
+    return { value };
+  }, fields => [`עדכון פרטי ${fields.studentId}`, fields.firstName && `שם פרטי: ${fields.firstName}`, fields.lastName && `שם משפחה: ${fields.lastName}`, fields.idNumber && `מספר מזהה: ${fields.idNumber}`, fields.phone && `טלפון: ${fields.phone}`, fields.parentPhone && `טלפון הורה: ${fields.parentPhone}`]),
+  transfer_student: spec(['students.transferClass', 'students_transfer_class'], true, input => {
+    const studentId = id(input.studentId);
+    const classId = id(input.classId);
+    if (!studentId || !classId) return { error: 'חסרים תלמיד או כיתת יעד.' };
+    return { value: { studentId, classId, reason: text(input.reason, 300) } };
+  }, fields => [`העברת ${fields.studentId} לכיתה ${fields.classId}`, fields.reason && `סיבה: ${fields.reason}`, 'ההיסטוריה נשמרת.']),
+  set_student_status: spec(['students.archive', 'students_archive', 'students.markWithdrawn', 'students.markDropout', 'students.markGraduate', 'students.restore'], true, input => {
+    const studentId = id(input.studentId);
+    if (!studentId || !STUDENT_STATUS_LABELS[input.status]) return { error: 'חסרים תלמיד או מצב מוכר.' };
+    return { value: { studentId, status: input.status, reason: text(input.reason, 300), note: text(input.note, 1000) } };
+  }, fields => [`${fields.studentId}: ${STUDENT_STATUS_LABELS[fields.status]}`, fields.reason && `סיבה: ${fields.reason}`, fields.note && `הערה: ${fields.note}`, fields.status === 'active' ? '' : 'המידע ההיסטורי והתיק האישי נשמרים.']),
+  delete_student: spec(['students.archive', 'students_archive'], true, input => (id(input.studentId) ? { value: { studentId: id(input.studentId) } } : { error: 'לא זוהה תלמיד.' }),
+    fields => [`מחיקה לצמיתות של ${fields.studentId}`, 'נמחקים גם ההיסטוריה, השיוכים השנתיים, התיק האישי והקבצים. אי אפשר לשחזר.']),
+  add_student_note: spec(['students.addNotes', 'students_add_notes'], true, input => {
+    const studentId = id(input.studentId);
+    const content = text(input.content, 2000);
+    if (!studentId || content.length < 2) return { error: 'חסרים תלמיד או תוכן להערה.' };
+    return { value: { studentId, content, visibility: input.visibility === 'school_admin' ? 'school_admin' : 'class_staff' } };
+  }, fields => [`הערה בתיק של ${fields.studentId}`, fields.content, fields.visibility === 'school_admin' ? 'גלויה להנהלה בלבד' : 'גלויה לצוות הכיתה']),
+  delete_task: spec(['tasks.editAll', 'tasks_edit', 'tasks.create'], true, input => (id(input.taskId) ? { value: { taskId: id(input.taskId) } } : { error: 'חסרה משימה.' }),
+    fields => [`מחיקת המשימה ${fields.taskId}`]),
+  update_calendar_event: spec(['calendar.edit', 'calendar_edit'], true, input => {
+    const eventId = id(input.eventId);
+    if (!eventId) return { error: 'לא זוהה אירוע.' };
+    const value = { eventId };
+    if (input.title) value.title = text(input.title, 120);
+    if (day(input.date)) value.date = day(input.date);
+    if (input.description) value.description = text(input.description, 500);
+    if (['confirmed', 'tentative'].includes(input.certainty)) value.certainty = input.certainty;
+    if (Object.keys(value).length < 2) return { error: 'לא נבחר שדה לעדכון.' };
+    return { value };
+  }, fields => [`עדכון האירוע ${fields.eventId}`, fields.title && `כותרת: ${fields.title}`, fields.date && `תאריך: ${fields.date}`, fields.certainty && (fields.certainty === 'tentative' ? 'מצב: לא סגור' : 'מצב: סגור'), fields.description && `תיאור: ${fields.description}`]),
+  delete_calendar_event: spec(['calendar.edit', 'calendar_edit'], true, input => (id(input.eventId) ? { value: { eventId: id(input.eventId) } } : { error: 'לא זוהה אירוע.' }),
+    fields => [`מחיקת האירוע ${fields.eventId} מהגאנט`]),
+  archive_class: spec(['classes.archive', 'classes_archive'], true, input => (id(input.classId) ? { value: { classId: id(input.classId), archived: input.archived !== false } } : { error: 'חסרה כיתה.' }),
+    fields => [fields.archived ? `העברת כיתה ${fields.classId} לארכיון` : `החזרת כיתה ${fields.classId} מהארכיון`, 'התלמידים לא נמחקים.']),
+  remove_team_members: spec(['teams_edit'], true, input => {
+    const teamId = id(input.teamId);
+    const memberIds = ids(input.memberIds);
+    if (!teamId || !memberIds.length) return { error: 'חסרים צוות או חברים.' };
+    return { value: { teamId, memberIds } };
+  }, fields => [`הוצאת חברים מצוות ${fields.teamId}`, fields.memberIds.join(', ')]),
+  delete_team: spec(['teams_edit'], true, input => (id(input.teamId) ? { value: { teamId: id(input.teamId) } } : { error: 'חסר צוות.' }),
+    fields => [`מחיקת הצוות ${fields.teamId}`, 'המשימות והאנשים לא נמחקים.']),
   add_team_members: spec(['teams_edit'], true, input => {
     const teamId = id(input.teamId);
     const memberIds = ids(input.memberIds);
@@ -173,7 +243,9 @@ export function requestKey(tool, fields) {
   return `zoki_${tool}_${hash.toString(16)}`;
 }
 
-const STAFF_TOOLS = new Set(['add_staff', 'update_staff', 'set_staff_role', 'set_staff_permission', 'deactivate_staff']);
+const STAFF_TOOLS = new Set(['add_staff', 'update_staff', 'set_staff_role', 'set_staff_permission', 'deactivate_staff', 'remove_staff']);
+// Only the principal may do these, as on the screens.
+const MANAGER_TOOLS = new Set(['delete_student']);
 
 export function prepareZokiAction(proposal, { permissions = {}, manager = false, actorId = '' } = {}) {
   const tool = proposal?.tool;
@@ -185,8 +257,10 @@ export function prepareZokiAction(proposal, { permissions = {}, manager = false,
   const assignsSomeone = (tool === 'create_follow_up' && parsed.value.ownerId) || (tool === 'create_school_task' && parsed.value.assigneeId);
   const canAssign = manager || permissions['tasks.assign'] === true || permissions.tasks_assign === true;
   const staffChange = STAFF_TOOLS.has(tool);
-  const selfLock = staffChange && parsed.value.userId && parsed.value.userId === actorId && tool !== 'update_staff';
-  const allowed = (manager || entry.keys.some(key => permissions[key] === true))
+  const selfLock = staffChange && parsed.value.userId && parsed.value.userId === actorId;
+  const keys = tool === 'set_student_status' ? STUDENT_STATUS_KEYS[parsed.value.status] : entry.keys;
+  const allowed = (manager || keys.some(key => permissions[key] === true))
+    && (!MANAGER_TOOLS.has(tool) || manager)
     && (!staffChange || manager)
     && !selfLock
     && (!teacherChange || manager || permissions['classes.assignTeacher'] === true || permissions.classes_assign_teacher === true)
@@ -195,7 +269,7 @@ export function prepareZokiAction(proposal, { permissions = {}, manager = false,
     tool,
     allowed,
     write: entry.write,
-    reason: selfLock ? 'אי אפשר לנעול את עצמך.' : (allowed ? '' : 'אין הרשאה לפעולה הזו.'),
+    reason: selfLock ? 'את הפרטים וההרשאות שלך אי אפשר לשנות דרך זוקי, כדי לא לנעול את עצמך בטעות. את זה עושים במסך הפרופיל.' : (allowed ? '' : 'אין הרשאה לפעולה הזו.'),
     lines: [...entry.lines(parsed.value), !allowed && 'אין הרשאה לפעולה הזו.'].filter(Boolean),
     fields: parsed.value,
     requestId: requestKey(tool, parsed.value),
