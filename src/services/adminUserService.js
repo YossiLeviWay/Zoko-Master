@@ -1,6 +1,6 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase';
-import { requestStaffAdd, requestStaffResetEmail } from './zokiClaudeService.js';
+import { requestJoinReview, requestPublicJoin, requestPublicReset, requestStaffAdd, requestStaffManage, requestStaffResetEmail } from './zokiClaudeService.js';
 
 function callable(name) {
   const invoke = httpsCallable(functions, name);
@@ -11,11 +11,12 @@ function callable(name) {
 }
 
 export const createStaffUser = callable('createStaffUser');
-export const updateStaffUser = callable('updateStaffUser');
-export const deleteStaffUser = callable('deleteStaffUser');
-export const setUserRole = callable('setUserRole');
-export const approveSchoolMembership = callable('approveSchoolMembership');
-export const removeSchoolMembership = callable('removeSchoolMembership');
+// Spark plan: the staff actions below run on the Worker, with the same names and arguments as the old callables.
+export const updateStaffUser = payload => requestStaffManage('update', payload);
+export const deleteStaffUser = payload => requestStaffManage('delete', payload);
+export const setUserRole = payload => requestStaffManage('setRole', payload);
+export const approveSchoolMembership = payload => requestStaffManage('approveMembership', payload);
+export const removeSchoolMembership = payload => requestStaffManage('removeMembership', payload);
 // Spark plan: these two run on the Worker (same names and arguments as the old callables, so every screen keeps working).
 export const requestStaffPasswordReset = payload => requestStaffResetEmail(payload);
 export const updateTeamMembership = callable('updateTeamMembership');
@@ -28,10 +29,10 @@ export const assignInstitutionManager = callable('assignInstitutionManager');
 export const createStaffInvitation = payload => requestStaffAdd(payload);
 export const manageStaffInvitation = callable('manageStaffInvitation');
 export const acceptStaffInvitation = callable('acceptStaffInvitation');
-export const submitJoinRequest = callable('submitJoinRequest');
-export const reviewJoinRequest = callable('reviewJoinRequest');
+export const submitJoinRequest = payload => requestPublicJoin(payload);
+export const reviewJoinRequest = payload => requestJoinReview(payload);
 export const setActiveSchool = callable('setActiveSchool');
-export const requestPublicPasswordReset = callable('requestPublicPasswordReset');
+export const requestPublicPasswordReset = payload => requestPublicReset(payload);
 export const inviteTaskCollaborators = callable('inviteTaskCollaborators');
 export const respondTaskInvitation = callable('respondTaskInvitation');
 export const createMandatoryTask = callable('createMandatoryTask');
@@ -135,6 +136,8 @@ export function invitationErrorMessage(error) {
     'agent-not-configured': 'שירות הוספת הצוות אינו מוגדר כרגע. פנו למנהל המערכת.',
     'not-found': 'שירות הוספת הצוות עדיין לא עודכן בשרת. פנו למנהל המערכת.',
     unavailable: 'השרת אינו זמין כרגע. אפשר לנסות שוב בעוד רגע.',
+    'join-request-not-pending': 'הבקשה כבר טופלה.',
+    'staff-account-missing': 'חשבון הכניסה של איש הצוות לא נמצא.',
   };
   return messages[callableReason(error)] || 'לא ניתן להשלים את הפעולה כרגע.';
 }
