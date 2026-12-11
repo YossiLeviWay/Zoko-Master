@@ -4,6 +4,7 @@ import { V1_TOOLS, guardProposals } from './zokiActionTools.js';
 import { managerCapabilityKeys, offeredCapabilityKeys, runClaudeRounds } from './zokiToolRound.js';
 import { parseStaffChange, staffChangePlan, staffChangeProblem, toolCapabilityKeys } from './zokiStaffChange.js';
 import { parseStaffAdd, staffAddPlan, staffAddProblem, staffResetProblem } from './staffAdd.js';
+import { joinReviewProblem, parseJoinRequest, parseJoinReview, parseStaffManage, staffManagePlan, staffManageProblem } from './staffManage.js';
 import { allowedTools } from '../../functions/src/roleAgents.js';
 import { appendLearningLog, buildSchoolContext, claudeLimitFor, dailyLimitFor, dayKey, learningLogLine, looksLikeAction, replyWithStoredMemory, secondsToMidnight, teachingNote, toolSpecs, validatedProposal, withoutMilestoneRetraction } from './zokiTurn.js';
 import { askLocalTiered, buildLocalRequest, localModelConfigured, parseLocalResponse, routeLocalAction, streamLocalTiered } from './localModel.js';
@@ -179,7 +180,7 @@ async function identityAdmin(env, action, payload) {
   if (!response.ok) {
     const reason = String(body?.error?.message || response.status).slice(0, 80);
     console.error('identity-admin-failed', action, reason);
-    throw new Error(/EMAIL_EXISTS/u.test(reason) ? 'email-already-member' : /INVALID_EMAIL/u.test(reason) ? 'invalid-email' : 'staff-account-failed');
+    throw new Error(/EMAIL_EXISTS/u.test(reason) ? 'email-already-member' : /INVALID_EMAIL/u.test(reason) ? 'invalid-email' : /USER_NOT_FOUND/u.test(reason) ? 'staff-account-missing' : 'staff-account-failed');
   }
   return body;
 }
@@ -191,6 +192,24 @@ async function sendPasswordEmail(env, email) {
   });
   if (!response.ok) console.error('password-email-failed', response.status);
   return response.ok;
+}
+
+// A small per-key counter for the public pages (join requests, forgotten password), kept in Firestore.
+async function underPublicLimit(env, scope, value, limit) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${scope}\u0000${value}`));
+  const key = Array.from(new Uint8Array(digest).slice(0, 16), byte => byte.toString(16).padStart(2, '0')).join('');
+  const name = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/publicRateLimits/${scope}_${key}_${dayKey()}`;
+  const response = await fetch(`${documentsUrl(env)}:commit`, {
+    method: 'POST', headers: { authorization: `Bearer ${await adminToken(env)}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ writes: [{ update: { name, fields: { scope: { stringValue: scope } } }, updateMask: { fieldPaths: ['scope'] }, updateTransforms: [{ fieldPath: 'count', increment: { integerValue: '1' } }] }] }),
+  });
+  if (!response.ok) return false;
+  return Number((await response.json()).writeResults?.[0]?.transformResults?.[0]?.integerValue || 0) <= limit;
+}
+
+async function opaqueId(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 40);
 }
 
 // Every custom role and team must be one of this school's own.
@@ -493,6 +512,53 @@ async function heldStaffKeys(request, env, schoolId, actor) {
   return Object.fromEntries(toolCapabilityKeys({ accessProfile: actor.accessProfile, permissions: actor.permissions, roles }).map(key => [key, true]));
 }
 
+
+// Adds one person to a school with the server's key. Spark has no Cloud Functions, so the Worker creates the
+// sign-in account and Firebase emails the person a link to set their own password. An address that already
+// has an account is only added to the school. `held` is the caller's permission map (empty for a principal).
+async function addStaffMember(env, actor, held, asked, source) {
+  const schoolId = asked?.schoolId || '';
+  const problem = staffAddProblem({ actor: { manager: actor.manager, permissions: held }, request: asked });
+  if (problem) throw new Error(problem);
+  const school = await adminGet(env, `schools/${schoolId}`);
+  if (!school) throw new Error('school-not-found');
+  if (['disabled', 'archived'].includes(fieldsOf(school).status)) throw new Error('school-disabled');
+  if (!await schoolReferencesExist(env, schoolId, 'roles', 'roleDefinitions', asked.customRoleIds)) throw new Error('invalid-argument');
+  if (!await schoolReferencesExist(env, schoolId, 'teams', 'teams', asked.teamIds)) throw new Error('invalid-argument');
+  const found = (await identityAdmin(env, 'accounts:lookup', { email: [asked.email] })).users?.[0] || null;
+  const existingDocument = found ? await adminGet(env, `users/${found.localId}`) : null;
+  const existing = existingDocument ? fieldsOf(existingDocument) : null;
+  let uid = found?.localId || '';
+  if (existing) {
+    const early = staffAddPlan({ request: asked, uid, existing, actorId: actor.uid, manager: actor.manager });
+    if (early.problem) throw new Error(early.problem);
+  }
+  let created = false;
+  if (!uid) {
+    uid = (await identityAdmin(env, 'accounts', { email: asked.email, displayName: asked.fullName, emailVerified: false })).localId;
+    created = true;
+  }
+  const plan = staffAddPlan({ request: asked, uid, existing, actorId: actor.uid, manager: actor.manager });
+  if (plan.problem) throw new Error(plan.problem);
+  const name = path => `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${path}`;
+  const fields = values => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, firestoreValue(value)]));
+  const stamps = (...paths) => paths.map(fieldPath => ({ fieldPath, setToServerValue: 'REQUEST_TIME' }));
+  const writes = [existingDocument
+    ? { update: { name: name(`users/${uid}`), fields: fields(plan.user) }, updateMask: { fieldPaths: plan.mask }, updateTransforms: stamps('updatedAt'), currentDocument: { updateTime: existingDocument.updateTime } }
+    : { update: { name: name(`users/${uid}`), fields: fields(plan.user) }, updateTransforms: stamps('createdAt', 'updatedAt'), currentDocument: { exists: false } },
+  { update: { name: name(`schools/${schoolId}/memberships/${uid}`), fields: fields(plan.membership) }, updateTransforms: stamps('createdAt', 'updatedAt') },
+  { update: { name: name(`schools/${schoolId}/zokiStaffAudit/add_${uid}_${Date.now()}`), fields: fields({ actorId: actor.uid, userId: uid, schoolId, operation: 'add', role: asked.role, existingAccount: Boolean(found), source }) }, updateTransforms: stamps('createdAt'), currentDocument: { exists: false } }];
+  try { await adminCommit(env, writes); }
+  catch (error) {
+    // A new sign-in account with no profile would be a dead end, so it is removed again.
+    if (created) await identityAdmin(env, 'accounts:delete', { localId: uid }).catch(() => undefined);
+    throw error;
+  }
+  const emailed = found ? false : await sendPasswordEmail(env, asked.email);
+  console.log('staff-add', found ? 'existing' : 'new', emailed ? 'emailed' : 'no-email');
+  return { ok: true, userId: uid, existingAccount: Boolean(found), delivery: found ? 'existing-account' : emailed ? 'password-email' : 'email-failed' };
+}
+
 async function geminiJson(env, prompt) {
   if (!env.GEMINI_API_KEY) throw new Error('agent-not-configured');
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${env.GEMINI_MODEL || 'gemini-flash-latest'}:generateContent`, {
@@ -790,6 +856,45 @@ async function handle(request, env, ctx) {
     if (url.pathname === '/v1/library/search') return json({ passages: await searchLibrary(env, body.query, { minScore: 0 }) });
     return json({ error: 'not-found' }, 404);
   }
+  // Public pages, before anyone is signed in. Both answer the same way whatever happened, so they reveal nothing.
+  if (url.pathname === '/v1/public/join-request' && request.method === 'POST') {
+    if (!adminReady(env)) throw new Error('agent-not-configured');
+    await verifyAppCheck(request, env);
+    const asked = parseJoinRequest(body);
+    if (!asked) throw new Error('invalid-argument');
+    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    const allowed = await underPublicLimit(env, 'join_ip', ip, 8) && await underPublicLimit(env, 'join_email', `${asked.schoolId}:${asked.email}`, 3);
+    const directory = allowed ? await adminGet(env, `schoolPublicDirectory/${asked.schoolId}`) : null;
+    if (allowed && !directory) throw new Error('school-not-found');
+    if (allowed && fieldsOf(directory).status !== 'active') throw new Error('school-not-found');
+    if (allowed) {
+      const requestId = await opaqueId(`${asked.schoolId}\u0000${asked.email}`);
+      const path = `schools/${asked.schoolId}/joinRequests/${requestId}`;
+      const existing = await adminGet(env, path);
+      if (!existing || !['pending', 'invited', 'approved'].includes(fieldsOf(existing).status)) {
+        const at = [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }, { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }];
+        const values = { schoolId: asked.schoolId, fullName: asked.fullName, normalizedEmail: asked.email, message: asked.message, status: 'pending', reviewedAt: null, reviewedBy: '', rejectionReason: '' };
+        await adminCommit(env, [{ update: { name: `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${path}`, fields: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, firestoreValue(value)])) }, updateTransforms: at, ...(existing ? { currentDocument: { updateTime: existing.updateTime } } : { currentDocument: { exists: false } }) }]);
+      }
+    }
+    return json({ ok: true, message: 'הבקשה התקבלה ותועבר לבדיקת מנהל המוסד.' }, 200, cors(request, env));
+  }
+  if (url.pathname === '/v1/public/password-reset' && request.method === 'POST') {
+    if (!adminReady(env) || !env.FIREBASE_WEB_API_KEY) throw new Error('agent-not-configured');
+    await verifyAppCheck(request, env);
+    const email = String(body.email || '').trim().toLowerCase();
+    const schoolId = String(body.schoolId || '');
+    if (!/^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/u.test(email)) throw new Error('invalid-argument');
+    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    if (await underPublicLimit(env, 'reset_ip', ip, 10) && await underPublicLimit(env, 'reset_email', email, 3)) {
+      const found = (await identityAdmin(env, 'accounts:lookup', { email: [email] })).users?.[0];
+      const profile = found ? await adminGet(env, `users/${found.localId}`) : null;
+      const schools = profile ? new Set([...(fieldsOf(profile).schoolIds || []), fieldsOf(profile).schoolId].filter(Boolean)) : new Set();
+      // Only staff of the school picked on the sign-in page get the email; nobody learns whether an address exists.
+      if (found && (!schoolId || schools.has(schoolId))) await sendPasswordEmail(env, email);
+    }
+    return json({ ok: true }, 200, cors(request, env));
+  }
   const schoolId = sanitizeInstitutionalText(body.schoolId || url.searchParams.get('schoolId'), 128);
   if (!schoolId) throw new Error('school-required');
   await verifyAppCheck(request, env);
@@ -881,52 +986,74 @@ async function handle(request, env, ctx) {
     }
     throw new Error('agent-not-configured');
   }
-  // Adding a staff member, from the staff screen or a Zoki card. Spark has no Cloud Functions, so the Worker
-  // checks the caller's authority, creates the sign-in account with the server's key, and Firebase emails the
-  // person a link to set their own password. An address that already has an account is only added to the school.
+  // Adding a staff member, from the staff screen or a Zoki card.
   if (url.pathname === '/v1/staff/add' && request.method === 'POST') {
     if (!adminReady(env) || !env.FIREBASE_WEB_API_KEY) throw new Error('agent-not-configured');
-    const asked = parseStaffAdd({ ...body, schoolId });
     const held = await heldStaffKeys(request, env, schoolId, actor);
-    const problem = staffAddProblem({ actor: { manager: actor.manager, permissions: held }, request: asked });
+    const result = await addStaffMember(env, actor, held, parseStaffAdd({ ...body, schoolId }), body.source === 'zoki' ? 'zoki' : 'staff-screen');
+    return json(result, 200, cors(request, env));
+  }
+  // The staff screen's other actions: edit, role, remove from the school, approve a pending member, delete.
+  if (url.pathname === '/v1/staff/manage' && request.method === 'POST') {
+    if (!adminReady(env)) throw new Error('agent-not-configured');
+    const asked = parseStaffManage({ ...body, schoolId });
+    if (!asked) throw new Error('invalid-argument');
+    const targetDocument = await adminGet(env, `users/${asked.userId}`);
+    const target = targetDocument ? fieldsOf(targetDocument) : null;
+    const held = await heldStaffKeys(request, env, schoolId, actor);
+    const problem = staffManageProblem({ actor: { uid: actor.uid, manager: actor.manager, permissions: held }, target, request: asked });
     if (problem) throw new Error(problem);
-    const school = await adminGet(env, `schools/${schoolId}`);
-    if (!school) throw new Error('school-not-found');
-    if (['disabled', 'archived'].includes(fieldsOf(school).status)) throw new Error('school-disabled');
-    if (!await schoolReferencesExist(env, schoolId, 'roles', 'roleDefinitions', asked.customRoleIds)) throw new Error('invalid-argument');
-    if (!await schoolReferencesExist(env, schoolId, 'teams', 'teams', asked.teamIds)) throw new Error('invalid-argument');
-    const found = (await identityAdmin(env, 'accounts:lookup', { email: [asked.email] })).users?.[0] || null;
-    const existingDocument = found ? await adminGet(env, `users/${found.localId}`) : null;
-    const existing = existingDocument ? fieldsOf(existingDocument) : null;
-    let uid = found?.localId || '';
-    if (existing) {
-      const early = staffAddPlan({ request: asked, uid, existing, actorId: actor.uid, manager: actor.manager });
-      if (early.problem) throw new Error(early.problem);
-    }
-    let created = false;
-    if (!uid) {
-      uid = (await identityAdmin(env, 'accounts', { email: asked.email, displayName: asked.fullName, emailVerified: false })).localId;
-      created = true;
-    }
-    const plan = staffAddPlan({ request: asked, uid, existing, actorId: actor.uid, manager: actor.manager });
-    if (plan.problem) throw new Error(plan.problem);
+    const plan = staffManagePlan({ target, request: asked });
     const name = path => `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${path}`;
     const fields = values => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, firestoreValue(value)]));
     const stamps = (...paths) => paths.map(fieldPath => ({ fieldPath, setToServerValue: 'REQUEST_TIME' }));
-    const writes = [existingDocument
-      ? { update: { name: name(`users/${uid}`), fields: fields(plan.user) }, updateMask: { fieldPaths: plan.mask }, updateTransforms: stamps('updatedAt'), currentDocument: { updateTime: existingDocument.updateTime } }
-      : { update: { name: name(`users/${uid}`), fields: fields(plan.user) }, updateTransforms: stamps('createdAt', 'updatedAt'), currentDocument: { exists: false } },
-    { update: { name: name(`schools/${schoolId}/memberships/${uid}`), fields: fields(plan.membership) }, updateTransforms: stamps('createdAt', 'updatedAt') },
-    { update: { name: name(`schools/${schoolId}/zokiStaffAudit/add_${uid}_${Date.now()}`), fields: fields({ actorId: actor.uid, userId: uid, schoolId, operation: 'add', role: asked.role, existingAccount: Boolean(found), source: body.source === 'zoki' ? 'zoki' : 'staff-screen' }) }, updateTransforms: stamps('createdAt'), currentDocument: { exists: false } }];
-    try { await adminCommit(env, writes); }
-    catch (error) {
-      // A new sign-in account with no profile would be a dead end, so it is removed again.
-      if (created) await identityAdmin(env, 'accounts:delete', { localId: uid }).catch(() => undefined);
-      throw error;
+    const membershipPath = `schools/${schoolId}/memberships/${asked.userId}`;
+    const audit = { update: { name: name(`schools/${schoolId}/zokiStaffAudit/${asked.operation}_${asked.userId}_${Date.now()}`), fields: fields({ actorId: actor.uid, userId: asked.userId, schoolId, operation: asked.operation, source: 'staff-screen' }) }, updateTransforms: stamps('createdAt'), currentDocument: { exists: false } };
+    if (plan.deleteAccount) {
+      // Marked first, so a half-finished delete is visible; then the sign-in account, then the records.
+      await adminCommit(env, [{ update: { name: name(`users/${asked.userId}`), fields: fields({ accountStatus: 'deleting' }) }, updateMask: { fieldPaths: ['accountStatus'] }, updateTransforms: stamps('updatedAt'), currentDocument: { updateTime: targetDocument.updateTime } }]);
+      // An account that is already gone is fine; any other failure stops before the records are deleted.
+      await identityAdmin(env, 'accounts:delete', { localId: asked.userId }).catch(error => { if (error.message !== 'staff-account-missing') throw error; });
+      const writes = [{ delete: name(`users/${asked.userId}`) }, audit];
+      if (await adminGet(env, membershipPath)) writes.push({ delete: name(membershipPath) });
+      await adminCommit(env, writes);
+      return json({ ok: true }, 200, cors(request, env));
     }
-    const emailed = found ? false : await sendPasswordEmail(env, asked.email);
-    console.log('staff-add', found ? 'existing' : 'new', emailed ? 'emailed' : 'no-email');
-    return json({ ok: true, userId: uid, existingAccount: Boolean(found), delivery: found ? 'existing-account' : emailed ? 'password-email' : 'email-failed' }, 200, cors(request, env));
+    if (asked.operation === 'update') {
+      if (plan.updates.customRoleIds && !await schoolReferencesExist(env, schoolId, 'roles', 'roleDefinitions', plan.updates.customRoleIds)) throw new Error('invalid-argument');
+      if (plan.updates.teamIds && !await schoolReferencesExist(env, schoolId, 'teams', 'teams', plan.updates.teamIds)) throw new Error('invalid-argument');
+      if (plan.authEmail) await identityAdmin(env, 'accounts:update', { localId: asked.userId, email: plan.authEmail });
+    }
+    const writes = [{ update: { name: name(`users/${asked.userId}`), fields: fields(plan.updates) }, updateMask: { fieldPaths: plan.mask }, updateTransforms: stamps('updatedAt'), currentDocument: { updateTime: targetDocument.updateTime } }, audit];
+    if (plan.membership && await adminGet(env, membershipPath)) {
+      writes.push({ update: { name: name(membershipPath), fields: fields(plan.membership) }, updateMask: { fieldPaths: Object.keys(plan.membership) }, updateTransforms: stamps('updatedAt'), currentDocument: { exists: true } });
+    }
+    await adminCommit(env, writes);
+    return json({ ok: true }, 200, cors(request, env));
+  }
+  // A principal's (or reviewer's) answer to a join request. "Invite" adds the person straight away.
+  if (url.pathname === '/v1/staff/join-review' && request.method === 'POST') {
+    if (!adminReady(env)) throw new Error('agent-not-configured');
+    const review = parseJoinReview({ ...body, schoolId });
+    if (!review) throw new Error('invalid-argument');
+    const held = await heldStaffKeys(request, env, schoolId, actor);
+    const problem = joinReviewProblem({ actor: { manager: actor.manager, permissions: held } });
+    if (problem) throw new Error(problem);
+    const path = `schools/${schoolId}/joinRequests/${review.requestId}`;
+    const requestDocument = await adminGet(env, path);
+    const item = requestDocument ? fieldsOf(requestDocument) : null;
+    if (!item || item.status !== 'pending') throw new Error('join-request-not-pending');
+    const name = value => `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${value}`;
+    const fields = values => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, firestoreValue(value)]));
+    let outcome = { status: 'rejected', rejectionReason: review.rejectionReason };
+    if (review.action === 'invite') {
+      // Reviewing a request counts as inviting: a reviewer who is not the principal adds a plain viewer only.
+      const asked = parseStaffAdd({ schoolId, email: item.normalizedEmail, fullName: item.fullName, role: body.role || 'viewer', accessProfile: body.accessProfile, customRoleIds: body.customRoleIds, teamIds: body.teamIds, permissions: body.permissions });
+      const added = await addStaffMember(env, actor, { ...held, 'staff.invite': true }, asked, 'join-request');
+      outcome = { status: 'approved', userId: added.userId, delivery: added.delivery };
+    }
+    await adminCommit(env, [{ update: { name: name(path), fields: fields({ ...outcome, reviewedBy: actor.uid }) }, updateMask: { fieldPaths: [...Object.keys(outcome), 'reviewedBy'] }, updateTransforms: [{ fieldPath: 'reviewedAt', setToServerValue: 'REQUEST_TIME' }, { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }], currentDocument: { updateTime: requestDocument.updateTime } }]);
+    return json({ ok: true }, 200, cors(request, env));
   }
   // Firebase's own password-reset email for a staff member, for the principal or whoever holds that permission.
   if (url.pathname === '/v1/staff/password-reset' && request.method === 'POST') {

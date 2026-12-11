@@ -92,12 +92,13 @@ export async function requestStaffChange({ schoolId, userId, operation, permissi
 
 // Adding staff and password-reset emails go through the Worker: the free Firebase plan has no Cloud Functions.
 // Errors carry details.reason so the staff screen's own messages (callableReason) still apply.
-async function staffWorkerPost(path, payload) {
+async function staffWorkerPost(path, payload, { signedIn = true } = {}) {
   const fail = code => Object.assign(new Error(code), { code, details: { reason: code } });
   if (!isZokiClaudeConfigured()) throw fail('agent-not-configured');
   const user = auth.currentUser;
-  if (!user) throw fail('unauthenticated');
-  const headers = { 'content-type': 'application/json', authorization: `Bearer ${await user.getIdToken()}` };
+  if (signedIn && !user) throw fail('unauthenticated');
+  const headers = { 'content-type': 'application/json' };
+  if (user && signedIn) headers.authorization = `Bearer ${await user.getIdToken()}`;
   if (appCheck) {
     try { headers['x-firebase-appcheck'] = (await getToken(appCheck)).token; }
     catch { throw fail('app-check-failed'); }
@@ -112,3 +113,8 @@ async function staffWorkerPost(path, payload) {
 
 export const requestStaffAdd = payload => staffWorkerPost('/v1/staff/add', payload);
 export const requestStaffResetEmail = ({ schoolId, userId }) => staffWorkerPost('/v1/staff/password-reset', { schoolId, userId });
+export const requestStaffManage = (operation, payload) => staffWorkerPost('/v1/staff/manage', { ...payload, operation });
+export const requestJoinReview = payload => staffWorkerPost('/v1/staff/join-review', payload);
+// The sign-up and sign-in pages, before anyone is signed in.
+export const requestPublicJoin = payload => staffWorkerPost('/v1/public/join-request', payload, { signedIn: false });
+export const requestPublicReset = payload => staffWorkerPost('/v1/public/password-reset', payload, { signedIn: false });
