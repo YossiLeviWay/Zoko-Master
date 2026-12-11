@@ -42,7 +42,7 @@ async function defaultDeps() {
     updateTaskAssignee,
     createSchoolTeam,
     addSchoolTeamMembers,
-    createStaff: input => staffApi.createStaffUser(input),
+    createStaff: input => staffApi.createStaffInvitation(input),
     updateStaff: input => staffApi.updateStaffUser(input),
     setStaffRole: input => staffApi.setUserRole(input),
     deleteTask: input => tasks.deleteTask(input),
@@ -376,8 +376,13 @@ async function perform(card, context, io) {
     if (!context.manager) return denied('אין הרשאה לנהל סגל. לא נשמר דבר.');
     if (fields.userId && fields.userId === actor.uid) return denied('את הפרטים וההרשאות שלך אי אפשר לשנות דרך זוקי. לא נשמר דבר.');
     if (card.tool === 'add_staff') {
-      const invite = await io.createStaff({ schoolId, fullName: fields.fullName, email: fields.email, role: fields.role });
-      return { saved: true, text: 'ההזמנה נשמרה. לא נשמרה סיסמה.', undo: undoCreated(card, 'staff_invite', invite?.invitationId) };
+      const added = await io.createStaff({ schoolId, fullName: fields.fullName, email: fields.email, role: fields.role, source: 'zoki' });
+      const text = added?.existingAccount
+        ? 'איש הצוות נוסף לבית הספר עם החשבון הקיים שלו. הסיסמה שלו לא השתנתה.'
+        : added?.delivery === 'email-failed'
+          ? 'איש הצוות נוסף, אבל מייל קביעת הסיסמה לא נשלח. אפשר לשלוח אותו שוב ממסך הצוות.'
+          : 'איש הצוות נוסף, ונשלח אליו מייל לקביעת סיסמה. לא נשמרה סיסמה.';
+      return { saved: true, text, undo: added?.userId ? undoOf(card, 'remove_staff', { userId: added.userId }) : null };
     }
     if (card.tool === 'remove_staff') {
       await io.changeStaffMember({ actorId: actor.uid, schoolId, userId: fields.userId, operation: 'remove', requestId: card.requestId });

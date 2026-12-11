@@ -3,6 +3,7 @@ import { libraryConfigured, libraryContext, librarySources, searchLibrary, token
 import { V1_TOOLS, guardProposals } from './zokiActionTools.js';
 import { managerCapabilityKeys, offeredCapabilityKeys, runClaudeRounds } from './zokiToolRound.js';
 import { parseStaffChange, staffChangePlan, staffChangeProblem, toolCapabilityKeys } from './zokiStaffChange.js';
+import { parseStaffAdd, staffAddPlan, staffAddProblem, staffResetProblem } from './staffAdd.js';
 import { allowedTools } from '../../functions/src/roleAgents.js';
 import { appendLearningLog, buildSchoolContext, claudeLimitFor, dailyLimitFor, dayKey, learningLogLine, looksLikeAction, replyWithStoredMemory, secondsToMidnight, teachingNote, toolSpecs, validatedProposal, withoutMilestoneRetraction } from './zokiTurn.js';
 import { askLocalTiered, buildLocalRequest, localModelConfigured, parseLocalResponse, routeLocalAction, streamLocalTiered } from './localModel.js';
@@ -143,14 +144,14 @@ async function actorFromToken(request, env) {
   return { uid: user.localId, idToken };
 }
 
-async function firebaseAdminToken(env) {
+async function firebaseAdminToken(env, scope = 'https://www.googleapis.com/auth/datastore') {
   const assertion = await signedJwt({
     issuer: env.FIREBASE_CLIENT_EMAIL,
     subject: env.FIREBASE_CLIENT_EMAIL,
     audience: 'https://oauth2.googleapis.com/token',
     privateKey: env.FIREBASE_PRIVATE_KEY,
     lifetime: 3300,
-    claims: { scope: 'https://www.googleapis.com/auth/datastore' },
+    claims: { scope },
   });
   const response = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -159,6 +160,46 @@ async function firebaseAdminToken(env) {
   });
   if (!response.ok) throw new Error('firebase-admin-auth-failed');
   return (await response.json()).access_token;
+}
+
+
+// ---- Sign-in accounts, through Firebase Auth's admin REST API (free on the Spark plan) ----
+let cachedIdentity = { token: '', expiresAt: 0 };
+async function identityToken(env) {
+  if (cachedIdentity.expiresAt > Date.now() + 60000) return cachedIdentity.token;
+  cachedIdentity = { token: await firebaseAdminToken(env, 'https://www.googleapis.com/auth/identitytoolkit https://www.googleapis.com/auth/cloud-platform'), expiresAt: Date.now() + 3000000 };
+  return cachedIdentity.token;
+}
+
+async function identityAdmin(env, action, payload) {
+  const response = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/${action}`, {
+    method: 'POST', headers: { authorization: `Bearer ${await identityToken(env)}`, 'content-type': 'application/json' }, body: JSON.stringify(payload),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const reason = String(body?.error?.message || response.status).slice(0, 80);
+    console.error('identity-admin-failed', action, reason);
+    throw new Error(/EMAIL_EXISTS/u.test(reason) ? 'email-already-member' : /INVALID_EMAIL/u.test(reason) ? 'invalid-email' : 'staff-account-failed');
+  }
+  return body;
+}
+
+// Firebase's own "set your password" email, sent to the account's address only.
+async function sendPasswordEmail(env, email) {
+  const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${env.FIREBASE_WEB_API_KEY}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestType: 'PASSWORD_RESET', email }),
+  });
+  if (!response.ok) console.error('password-email-failed', response.status);
+  return response.ok;
+}
+
+// Every custom role and team must be one of this school's own.
+async function schoolReferencesExist(env, schoolId, collection, nested, ids) {
+  for (const id of ids) {
+    const found = await adminGet(env, `${collection}_${schoolId}/${id}`) || await adminGet(env, `schools/${schoolId}/${nested}/${id}`);
+    if (!found) return false;
+  }
+  return true;
 }
 
 function decodeJwtPart(value) {
@@ -439,6 +480,17 @@ async function actorContext(request, env, schoolId) {
     permissions: data.permissions && typeof data.permissions === 'object' ? data.permissions : {}, roleIds,
     // Shown to Zoki as "who is in front of you"; never trusted for permissions.
     person: { fullName: data.fullName || '', jobTitle, role: schoolRole, responsibilityAreas: data.responsibilityAreas || [], subjects: data.subjects || [] } };
+}
+
+
+// Every permission the caller holds in this school, from their own record and custom roles, as the turn route reads them.
+async function heldStaffKeys(request, env, schoolId, actor) {
+  if (actor.manager) return {};
+  const readRole = id => firestore(request, env, `roles_${encodeURIComponent(schoolId)}/${id}`)
+    .catch(() => firestore(request, env, `schools/${encodeURIComponent(schoolId)}/roleDefinitions/${id}`))
+    .then(document => fieldsOf(document)).catch(() => null);
+  const roles = await Promise.all(actor.roleIds.map(readRole));
+  return Object.fromEntries(toolCapabilityKeys({ accessProfile: actor.accessProfile, permissions: actor.permissions, roles }).map(key => [key, true]));
 }
 
 async function geminiJson(env, prompt) {
@@ -828,6 +880,65 @@ async function handle(request, env, ctx) {
       return json({ ...parseLocalResponse(await askLocalTiered(env, payload)), agent: profile.name }, 200, cors(request, env));
     }
     throw new Error('agent-not-configured');
+  }
+  // Adding a staff member, from the staff screen or a Zoki card. Spark has no Cloud Functions, so the Worker
+  // checks the caller's authority, creates the sign-in account with the server's key, and Firebase emails the
+  // person a link to set their own password. An address that already has an account is only added to the school.
+  if (url.pathname === '/v1/staff/add' && request.method === 'POST') {
+    if (!adminReady(env) || !env.FIREBASE_WEB_API_KEY) throw new Error('agent-not-configured');
+    const asked = parseStaffAdd({ ...body, schoolId });
+    const held = await heldStaffKeys(request, env, schoolId, actor);
+    const problem = staffAddProblem({ actor: { manager: actor.manager, permissions: held }, request: asked });
+    if (problem) throw new Error(problem);
+    const school = await adminGet(env, `schools/${schoolId}`);
+    if (!school) throw new Error('school-not-found');
+    if (['disabled', 'archived'].includes(fieldsOf(school).status)) throw new Error('school-disabled');
+    if (!await schoolReferencesExist(env, schoolId, 'roles', 'roleDefinitions', asked.customRoleIds)) throw new Error('invalid-argument');
+    if (!await schoolReferencesExist(env, schoolId, 'teams', 'teams', asked.teamIds)) throw new Error('invalid-argument');
+    const found = (await identityAdmin(env, 'accounts:lookup', { email: [asked.email] })).users?.[0] || null;
+    const existingDocument = found ? await adminGet(env, `users/${found.localId}`) : null;
+    const existing = existingDocument ? fieldsOf(existingDocument) : null;
+    let uid = found?.localId || '';
+    if (existing) {
+      const early = staffAddPlan({ request: asked, uid, existing, actorId: actor.uid, manager: actor.manager });
+      if (early.problem) throw new Error(early.problem);
+    }
+    let created = false;
+    if (!uid) {
+      uid = (await identityAdmin(env, 'accounts', { email: asked.email, displayName: asked.fullName, emailVerified: false })).localId;
+      created = true;
+    }
+    const plan = staffAddPlan({ request: asked, uid, existing, actorId: actor.uid, manager: actor.manager });
+    if (plan.problem) throw new Error(plan.problem);
+    const name = path => `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${path}`;
+    const fields = values => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, firestoreValue(value)]));
+    const stamps = (...paths) => paths.map(fieldPath => ({ fieldPath, setToServerValue: 'REQUEST_TIME' }));
+    const writes = [existingDocument
+      ? { update: { name: name(`users/${uid}`), fields: fields(plan.user) }, updateMask: { fieldPaths: plan.mask }, updateTransforms: stamps('updatedAt'), currentDocument: { updateTime: existingDocument.updateTime } }
+      : { update: { name: name(`users/${uid}`), fields: fields(plan.user) }, updateTransforms: stamps('createdAt', 'updatedAt'), currentDocument: { exists: false } },
+    { update: { name: name(`schools/${schoolId}/memberships/${uid}`), fields: fields(plan.membership) }, updateTransforms: stamps('createdAt', 'updatedAt') },
+    { update: { name: name(`schools/${schoolId}/zokiStaffAudit/add_${uid}_${Date.now()}`), fields: fields({ actorId: actor.uid, userId: uid, schoolId, operation: 'add', role: asked.role, existingAccount: Boolean(found), source: body.source === 'zoki' ? 'zoki' : 'staff-screen' }) }, updateTransforms: stamps('createdAt'), currentDocument: { exists: false } }];
+    try { await adminCommit(env, writes); }
+    catch (error) {
+      // A new sign-in account with no profile would be a dead end, so it is removed again.
+      if (created) await identityAdmin(env, 'accounts:delete', { localId: uid }).catch(() => undefined);
+      throw error;
+    }
+    const emailed = found ? false : await sendPasswordEmail(env, asked.email);
+    console.log('staff-add', found ? 'existing' : 'new', emailed ? 'emailed' : 'no-email');
+    return json({ ok: true, userId: uid, existingAccount: Boolean(found), delivery: found ? 'existing-account' : emailed ? 'password-email' : 'email-failed' }, 200, cors(request, env));
+  }
+  // Firebase's own password-reset email for a staff member, for the principal or whoever holds that permission.
+  if (url.pathname === '/v1/staff/password-reset' && request.method === 'POST') {
+    if (!adminReady(env) || !env.FIREBASE_WEB_API_KEY) throw new Error('agent-not-configured');
+    const userId = String(body.userId || '');
+    if (!/^[\w-]{1,128}$/u.test(userId) || !/^[\w-]{1,128}$/u.test(schoolId)) throw new Error('invalid-argument');
+    const targetDocument = await adminGet(env, `users/${userId}`);
+    const held = await heldStaffKeys(request, env, schoolId, actor);
+    const problem = staffResetProblem({ actor: { manager: actor.manager, permissions: held }, target: targetDocument ? fieldsOf(targetDocument) : null, schoolId });
+    if (problem) throw new Error(problem);
+    if (!await sendPasswordEmail(env, String(fieldsOf(targetDocument).email))) throw new Error('email-provider-error');
+    return json({ ok: true }, 200, cors(request, env));
   }
   // A principal's change to one staff member, approved on a Zoki card. Checked here again and written with the server's key,
   // because Spark has no Cloud Functions and the rules never let one user write another user's permissions.

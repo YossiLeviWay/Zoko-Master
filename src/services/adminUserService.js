@@ -1,5 +1,6 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase';
+import { requestStaffAdd, requestStaffResetEmail } from './zokiClaudeService.js';
 
 function callable(name) {
   const invoke = httpsCallable(functions, name);
@@ -15,7 +16,8 @@ export const deleteStaffUser = callable('deleteStaffUser');
 export const setUserRole = callable('setUserRole');
 export const approveSchoolMembership = callable('approveSchoolMembership');
 export const removeSchoolMembership = callable('removeSchoolMembership');
-export const requestStaffPasswordReset = callable('requestStaffPasswordReset');
+// Spark plan: these two run on the Worker (same names and arguments as the old callables, so every screen keeps working).
+export const requestStaffPasswordReset = payload => requestStaffResetEmail(payload);
 export const updateTeamMembership = callable('updateTeamMembership');
 export const createServerNotifications = callable('createNotifications');
 export const draftCommunicationWithAgent = callable('draftCommunicationWithAgent');
@@ -23,7 +25,7 @@ export const createSchool = callable('createSchool');
 export const updateSchool = callable('updateSchool');
 export const deleteSchool = callable('deleteSchool');
 export const assignInstitutionManager = callable('assignInstitutionManager');
-export const createStaffInvitation = callable('createStaffInvitation');
+export const createStaffInvitation = payload => requestStaffAdd(payload);
 export const manageStaffInvitation = callable('manageStaffInvitation');
 export const acceptStaffInvitation = callable('acceptStaffInvitation');
 export const submitJoinRequest = callable('submitJoinRequest');
@@ -128,6 +130,11 @@ export function invitationErrorMessage(error) {
     'app-check-failed': 'אימות האפליקציה נכשל. רעננו את הדף או פנו למנהל המערכת.',
     unauthenticated: 'החיבור פג. התחברו מחדש ונסו שוב.',
     'invalid-argument': 'אחד מפרטי ההזמנה אינו תקין.',
+    'staff-account-failed': 'לא הצלחתי ליצור את חשבון הכניסה. לא נשמר דבר. אפשר לנסות שוב.',
+    'staff-not-found': 'איש הצוות לא נמצא במוסד.',
+    'agent-not-configured': 'שירות הוספת הצוות אינו מוגדר כרגע. פנו למנהל המערכת.',
+    'not-found': 'שירות הוספת הצוות עדיין לא עודכן בשרת. פנו למנהל המערכת.',
+    unavailable: 'השרת אינו זמין כרגע. אפשר לנסות שוב בעוד רגע.',
   };
   return messages[callableReason(error)] || 'לא ניתן להשלים את הפעולה כרגע.';
 }
