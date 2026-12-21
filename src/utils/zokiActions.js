@@ -24,7 +24,19 @@ const STUDENT_STATUS_KEYS = Object.freeze({
   transferred: ['students.markWithdrawn'], graduated: ['students.markGraduate'], active: ['students.restore'],
 });
 
+// Tools only the browser proposes. The model is never offered them, so pupils' names stay on this device.
+const LOCAL_TOOLS = new Set(['mark_attendance_group']);
+
 const SPECS = {
+  mark_attendance_group: spec(['attendance_edit'], true, input => {
+    const fileId = id(input.fileId);
+    const dateKey = day(input.dateKey);
+    const entries = (Array.isArray(input.entries) ? input.entries : [])
+      .map(entry => ({ studentId: id(entry.studentId), statusId: id(entry.statusId), name: text(entry.name, 120) }))
+      .filter(entry => entry.studentId && entry.statusId).slice(0, 80);
+    if (!fileId || !dateKey || !entries.length) return { error: 'חסרים גיליון, תאריך או תלמידים.' };
+    return { value: { fileId, classId: id(input.classId), className: text(input.className, 80), dateKey, entries, groups: (Array.isArray(input.groups) ? input.groups : []).slice(0, 10).map(group => ({ label: text(group.label, 40), names: (group.names || []).map(name => text(name, 120)).slice(0, 80) })) } };
+  }, fields => [`נוכחות ${fields.className || ''} ב־${fields.dateKey}`.replace(/\s+/gu, ' '), ...fields.groups.map(group => `${group.label} (${group.names.length}): ${group.names.join(', ')}`)]),
   create_personal_task: spec(['tasks.create'], true, input => {
     const title = text(input.title, 180);
     if (title.length < 2) return { error: 'חסרה כותרת למשימה.' };
@@ -250,7 +262,7 @@ const MANAGER_TOOLS = new Set(['delete_student']);
 export function prepareZokiAction(proposal, { permissions = {}, manager = false, actorId = '' } = {}) {
   const tool = proposal?.tool;
   const entry = SPECS[tool];
-  if (!entry || !V1_TOOLS[tool]) return null;
+  if (!entry || (!V1_TOOLS[tool] && !LOCAL_TOOLS.has(tool))) return null;
   const parsed = entry.sanitize(proposal.input || {});
   if (parsed.error) return { tool, allowed: false, write: entry.write, reason: parsed.error, lines: [parsed.error], fields: {}, requestId: '' };
   const teacherChange = tool === 'update_class' && parsed.value.teacherId;

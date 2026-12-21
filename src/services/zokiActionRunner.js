@@ -307,6 +307,17 @@ async function perform(card, context, io) {
     const lines = events.map(event => `${event.date} ${event.title}${event.audience?.grade ? ` (שכבה ${event.audience.grade})` : ''}`);
     return { saved: false, text: lines.length ? lines.join('\n') : 'אין אירועים בטווח.' };
   }
+  if (card.tool === 'mark_attendance_group') {
+    const file = { id: fields.fileId, classId: fields.classId || '', _dataMode: 'nested' };
+    const before = [];
+    for (const entry of fields.entries) {
+      const previous = await io.getAttendanceRecord({ schoolId, fileId: fields.fileId, studentId: entry.studentId, dateKey: fields.dateKey });
+      before.push({ studentId: entry.studentId, statusId: previous.primaryStatusId, name: entry.name });
+      await io.saveAttendanceCell({ db: io.db, schoolId, file, actor, studentId: entry.studentId, dateKey: fields.dateKey, value: { ...previous, primaryStatusId: entry.statusId, note: previous.note || '' } });
+    }
+    const restore = before.filter(entry => entry.statusId);
+    return { saved: true, text: `הנוכחות נשמרה ל־${fields.entries.length} תלמידים.`, undo: restore.length === before.length ? { ...card, fields: { ...fields, entries: restore }, requestId: `${card.requestId}_undo` } : null };
+  }
   if (card.tool === 'edit_attendance_cell' || card.tool === 'edit_attendance_note') {
     const file = { id: fields.fileId, classId: fields.classId || '', _dataMode: 'nested' };
     const previous = card.previous || await io.getAttendanceRecord({ schoolId, ...fields });

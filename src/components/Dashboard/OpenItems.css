@@ -1,0 +1,30 @@
+.open-items {
+  background: var(--color-surface);
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow-small);
+  padding: 1rem 1.1rem;
+  margin-bottom: 1.25rem;
+}
+.open-items__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem; }
+.open-items__head h2 { display: flex; align-items: center; gap: 0.4rem; font-size: 1.05rem; font-weight: 700; color: var(--color-text-strong); }
+.open-items__head h2 svg { color: var(--color-primary); }
+.open-items__count { min-width: 1.6rem; height: 1.6rem; padding: 0 0.45rem; border-radius: 999px; background: var(--color-primary-soft); color: var(--color-primary-text); font-weight: 700; font-size: 0.85rem; display: inline-flex; align-items: center; justify-content: center; }
+.open-items__empty { display: flex; align-items: center; gap: 0.4rem; color: var(--color-text-secondary); font-size: 0.95rem; }
+.open-items__empty svg { color: #16a34a; }
+.open-items__list { list-style: none; display: flex; flex-direction: column; gap: 0.5rem; }
+.open-item { display: flex; align-items: center; gap: 0.75rem; padding: 0.65rem 0.75rem; border-radius: var(--panel-radius-small); background: var(--color-surface-muted); }
+.open-item__dot { flex: none; width: 2rem; height: 2rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #fff1e6; color: #c2410c; }
+.open-item--absent .open-item__dot, .open-item--absent_group .open-item__dot, .open-item--escalated .open-item__dot { background: #fee2e2; color: #b91c1c; }
+.open-item--task .open-item__dot { background: #e0ecff; color: #1d4ed8; }
+.open-item__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.open-item__text strong { font-weight: 600; font-size: 0.95rem; color: var(--color-text-strong); }
+.open-item__text span { font-size: 0.85rem; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; }
+.open-item__text .open-item__ask { color: var(--color-primary-text); font-weight: 600; }
+.open-item__actions { display: flex; flex-wrap: wrap; gap: 0.35rem; justify-content: flex-end; }
+.open-items__more { margin-top: 0.5rem; background: none; border: none; color: var(--color-primary-text); font: inherit; font-weight: 600; cursor: pointer; }
+.open-items__message { margin-top: 0.5rem; font-size: 0.9rem; color: var(--color-text-secondary); }
+@media (max-width: 640px) {
+  .open-item { flex-wrap: wrap; }
+  .open-item__actions { width: 100%; justify-content: flex-start; }
+}

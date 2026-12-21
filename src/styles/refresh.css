@@ -1,0 +1,31 @@
+/* ===== A calmer, current look: a Hebrew typeface, softer surfaces, rounder controls. ===== */
+@import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap');
+
+:root {
+  --page-background: #f5f6f8;
+  --border-subtle: #e4e7ec;
+  --panel-radius: 20px;
+  --panel-radius-small: 14px;
+  --panel-shadow: 0 1px 2px rgb(16 24 40 / 4%), 0 8px 24px rgb(16 24 40 / 6%);
+  --panel-shadow-small: 0 1px 2px rgb(16 24 40 / 4%), 0 4px 12px rgb(16 24 40 / 5%);
+  --control-radius: 12px;
+}
+
+body, button, input, select, textarea {
+  font-family: 'Heebo', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+h1, h2, h3 { letter-spacing: -0.01em; }
+
+.stat-card, .dashboard-widget, .card {
+  border-radius: var(--panel-radius-small);
+  box-shadow: var(--panel-shadow-small);
+  border-color: var(--border-subtle);
+}
+
+.btn { border-radius: var(--control-radius); font-weight: 600; transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease; }
+.btn:active { transform: translateY(1px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn { transition: none; }
+}

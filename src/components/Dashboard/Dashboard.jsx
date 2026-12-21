@@ -28,6 +28,7 @@ import WidgetSettings from './WidgetSettings.jsx';
 import { MAX_DASHBOARD_WIDGETS, MULTI_INSTANCE_TYPES, classForLesson, eventsInSpan, filterEvents, filterTasks, hasFilters, normalizeConfig, normalizeWidget, searchDashboardCatalog, tagsInTasks, teacherDashboardWidgets, widgetTitle } from '../../utils/dashboardWidgets';
 import { DASHBOARD_TASK_SORTS, dashboardTaskStats, dashboardTasks, sortDashboardTasks } from '../../utils/dashboardTasks';
 import './Dashboard.css';
+import OpenItemsPanel from './OpenItemsPanel.jsx';
 
 const WIDGET_TYPES = {
   my_tasks: { label: 'המשימות שלי', icon: CheckSquare, defaultSize: 'full' },
@@ -1202,6 +1203,8 @@ export default function Dashboard() {
             </div>
           </div>
         )}
+
+        {selectedSchool && !isGlobalAdmin() && <OpenItemsPanel tasks={myTasks} />}
 
         {/* Stats Grid */}
         {teacherHome && <h2 className="teacher-home-title">היום שלי</h2>}

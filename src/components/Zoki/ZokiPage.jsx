@@ -35,6 +35,8 @@ import { createVeil } from '../../services/zokiPseudonyms.js';
 import { askRoleAgent } from '../../services/zokiClaudeService.js';
 import { runZokiAction } from '../../services/zokiActionRunner.js';
 import { labelCard, resolveZokiProposal } from '../../services/zokiNameResolver.js';
+import { attendanceDateKey, findClass, isGroupAttendanceRequest, loadClassSheet, missingQuestion, parseGroupAttendance, summarizeGroup } from '../../utils/zokiGroupAttendance.js';
+import { DEFAULT_ATTENDANCE_LEGEND } from '../../utils/attendance.js';
 
 const STARTERS = [
   'מה המשימות הפתוחות שלי?',
@@ -133,6 +135,8 @@ function ScopedZokiPage({ embedded = false, onMinimize = () => undefined }) {
   const activeConversation = useRef(conversationKey);
   const conversationGeneration = useRef(0);
   const chatEpoch = useRef(0);
+  // Attendance for a group, said in words, while Zoki waits for the pupils who were not mentioned.
+  const pendingAttendance = useRef(null);
   activeConversation.current = conversationKey;
 
   useEffect(() => {
@@ -336,6 +340,7 @@ function ScopedZokiPage({ embedded = false, onMinimize = () => undefined }) {
   }, [userData?.fullName]);
 
   function startNewConversation() {
+    pendingAttendance.current = null;
     conversationGeneration.current += 1;
     setMenuOpen(false);
     setLoading(false);
@@ -413,6 +418,48 @@ function ScopedZokiPage({ embedded = false, onMinimize = () => undefined }) {
     patchMessage(message.id, { actionStatus: 'executing' });
   }
 
+  // Runs in the browser only: the class sheet is read with the user's own permissions and the
+  // pupils' names are never sent to the model. Returns true when the message was handled here.
+  async function handleGroupAttendance(text) {
+    const pending = pendingAttendance.current;
+    if (!pending && !isGroupAttendanceRequest(text)) return false;
+    const say = (body, extra = {}) => setMessages(previous => [...previous, { id: `attendance_${Date.now()}`, role: 'zoki', localOnly: true, text: body, ...extra }]);
+    if (!canManage && permissions.attendance_edit !== true) { pendingAttendance.current = null; say('אין לך הרשאה לעדכן נוכחות. אפשר לבקש אותה מהמנהל.'); return true; }
+    let state = pending;
+    if (!state) {
+      const found = findClass(text, taskAssistantSchoolContext?.sources?.classes || [], currentUser.uid);
+      if (!found.item) {
+        say(found.error === 'many' && found.options?.length ? `לאיזו כיתה? ${found.options.join(', ')}` : 'לאיזו כיתה לרשום? כתבו למשל: "רשום נוכחות לי״א 1, כולם הגיעו חוץ מ..."');
+        return true;
+      }
+      const sheet = await loadClassSheet({ schoolId, classId: found.item.id }).catch(() => ({ error: 'read' }));
+      if (sheet.error === 'no-sheet') { say(`לכיתה ${found.item.name} אין עדיין דף נוכחות. אפשר ליצור אותו במסך הנוכחות.`); return true; }
+      if (sheet.error || !sheet.members?.length) { say('לא הצלחתי לקרוא את דף הנוכחות של הכיתה. לא נשמר דבר.'); return true; }
+      state = { classItem: found.item, ...sheet, legend: sheet.legend.length ? sheet.legend : [...DEFAULT_ATTENDANCE_LEGEND], dateKey: attendanceDateKey(text), parsed: null };
+    }
+    const parsed = parseGroupAttendance(text, { members: state.members, legend: state.legend, previous: state.parsed });
+    // A reply that names nobody and says nothing about the rest is a new subject: the attendance waits no more.
+    if (pending && parsed.statuses.length === (pending.parsed?.statuses.length || 0) && !(parsed.allOthersPresent && !pending.parsed?.allOthersPresent)) {
+      pendingAttendance.current = null;
+      return false;
+    }
+    state.parsed = parsed;
+    if (parsed.missing.length) {
+      pendingAttendance.current = state;
+      say(`${parsed.statuses.length ? `סימנתי ${parsed.statuses.length} תלמידים בכיתה ${state.classItem.name}. ` : ''}${missingQuestion(parsed.missing)}`);
+      return true;
+    }
+    pendingAttendance.current = null;
+    const nameOf = studentId => state.members.find(member => member.studentId === studentId)?.displayName || '';
+    const card = prepareZokiAction({ tool: 'mark_attendance_group', input: {
+      fileId: state.file.id, classId: state.file.classId, className: state.classItem.name, dateKey: state.dateKey,
+      entries: parsed.statuses.map(([studentId, statusId]) => ({ studentId, statusId, name: nameOf(studentId) })),
+      groups: summarizeGroup({ statuses: parsed.statuses, members: state.members, legend: state.legend }),
+    } }, { permissions, manager: canManage, actorId: currentUser.uid });
+    say('זה מה שאשמור בדף הנוכחות. לאשר?', { clientAction: card });
+    return true;
+  }
+
   async function submitQuestion(text = question) {
     const submittedConversation = conversationKey;
     const submittedGeneration = conversationGeneration.current;
@@ -424,6 +471,7 @@ function ScopedZokiPage({ embedded = false, onMinimize = () => undefined }) {
     const streamId = `stream_${Date.now()}`;
     const dropStream = list => list.filter(message => message.id !== streamId);
     try {
+      if (await handleGroupAttendance(nextQuestion)) return;
       if (!isZokiAgentConfigured) throw Object.assign(new Error('agent-not-configured'), { code: 'agent-not-configured' });
       // Pupils' names are replaced by stand-ins before anything is sent, and put back in what is shown.
       const veil = createVeil(schoolId, accessibleStudents.map(student => student.fullName || [student.firstName, student.lastName].filter(Boolean).join(' ')));
