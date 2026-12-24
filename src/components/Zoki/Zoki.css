@@ -120,3 +120,13 @@
 
 .zoki-batch-actions { display: flex; margin-top: 0.6rem; }
 .zoki-inline-action p { overflow-wrap: anywhere; }
+
+.zoki-drive-sync { display: grid; gap: 0.6rem; }
+.zoki-drive-sync code { overflow-wrap: anywhere; user-select: all; }
+.zoki-drive-sync details { padding: 0.7rem 0.8rem; border: 1px solid var(--border, #e2e8f0); border-radius: 12px; }
+.zoki-drive-sync summary { cursor: pointer; }
+.zoki-drive-sync details label { display: grid; gap: 0.3rem; margin-top: 0.7rem; }
+.zoki-drive-sync ul { margin: 0.8rem 0; padding-inline-start: 1.2rem; font-size: 0.9rem; }
+.zoki-drive-sync details > div { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.8rem; }
+.zoki-drive-sync button { min-height: 44px; padding: 0.4rem 0.9rem; border: 1px solid var(--border, #cbd5e1); border-radius: 10px; background: #fff; color: inherit; font-weight: 600; cursor: pointer; }
+.zoki-drive-sync button:disabled { opacity: 0.5; cursor: default; }

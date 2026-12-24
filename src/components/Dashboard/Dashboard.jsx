@@ -29,6 +29,7 @@ import { MAX_DASHBOARD_WIDGETS, MULTI_INSTANCE_TYPES, classForLesson, eventsInSp
 import { DASHBOARD_TASK_SORTS, dashboardTaskStats, dashboardTasks, sortDashboardTasks } from '../../utils/dashboardTasks';
 import './Dashboard.css';
 import OpenItemsPanel from './OpenItemsPanel.jsx';
+import StaffQuestions from './StaffQuestions.jsx';
 
 const WIDGET_TYPES = {
   my_tasks: { label: 'המשימות שלי', icon: CheckSquare, defaultSize: 'full' },
@@ -1204,6 +1205,7 @@ export default function Dashboard() {
           </div>
         )}
 
+        {selectedSchool && !isGlobalAdmin() && <StaffQuestions schoolId={selectedSchool} />}
         {selectedSchool && !isGlobalAdmin() && <OpenItemsPanel tasks={myTasks} />}
 
         {/* Stats Grid */}

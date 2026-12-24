@@ -28,3 +28,10 @@
   .open-item { flex-wrap: wrap; }
   .open-item__actions { width: 100%; justify-content: flex-start; }
 }
+.staff-question-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem; }
+.staff-question-form input:not([type='checkbox']) { flex: 1 1 14rem; }
+.staff-question-form label { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.9rem; }
+.staff-question-note { width: 100%; max-width: 22rem; margin-top: 0.35rem; font-size: 0.85rem; }
+.staff-question-note, .staff-question-form input:not([type='checkbox']) { min-height: 40px; padding: 0.4rem 0.7rem; border: 1px solid var(--border, #cbd5e1); border-radius: 10px; background: #fff; }
+.open-item summary { cursor: pointer; }
+.open-item details ul { margin: 0.4rem 1rem 0 0; font-size: 0.9rem; }

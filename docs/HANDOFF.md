@@ -73,6 +73,7 @@ few menus and little text, high contrast, mobile friendly, and a beginner-teache
   After a Claude answer a second Haiku call ("reflection", `ctx.waitUntil`) rewrites the profile; it is skipped when the user turned learning off (`zokiAgents/{uid}.learningEnabled`),
   past the Claude allowance, or on the school-model path. Stored in `zokiPersonalBrain/{uid}__{schoolId}` (Worker only, denied in `firestore.rules`); the owner reads and clears it via
   GET `/v1/zoki/personal-brain` and POST `/v1/zoki/personal-brain/clear` (shown in "מה זוקי זוכר עליי"). Never visible to managers, never merged into the school brain. Needs `wrangler deploy`.
+- **Drive sync and staff questions (Dec 2026):** `docs/operations/drive-sync.md`. Off until connected on the settings screen. Needs `wrangler deploy` with the every-minute cron.
 - **Bugs found and fixed this round:** App Check JWT signature was parsed as JSON in the Worker (`decodeJwtPart`), `functions/`
   dependencies missing in the Firebase workflow, CSP meta tag lacked `*.workers.dev`.
 - **In progress:** answer streaming (merged), a fast small model with automatic escalation to the strong one on timeout (Mac session

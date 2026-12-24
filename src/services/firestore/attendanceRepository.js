@@ -13,6 +13,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { schoolCollection, schoolDoc, schoolSubcollection } from './paths';
+import { driveSyncChanged } from '../../utils/driveSyncPing.js';
 import {
   ATTENDANCE_TIMEZONE,
   DEFAULT_ATTENDANCE_LEGEND,
@@ -247,6 +248,7 @@ export async function saveAttendanceCell({ db, schoolId, file, actor, studentId,
     createdAt: serverTimestamp(),
   });
   await batch.commit();
+  driveSyncChanged(schoolId);
 }
 
 export async function markAttendanceDate({ db, schoolId, file, actor, members, dateKey, statusId = 'present' }) {
@@ -281,6 +283,7 @@ export async function markAttendanceDate({ db, schoolId, file, actor, members, d
     }));
   });
   await commitInChunks(db, operations);
+  driveSyncChanged(schoolId);
 }
 
 export async function addAttendanceLegendItem({ db, schoolId, file, actor, input, order }) {
@@ -299,7 +302,13 @@ export async function addAttendanceLegendItem({ db, schoolId, file, actor, input
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
+  driveSyncChanged(schoolId, { structure: true });
   return itemRef.id;
+}
+
+export async function renameAttendanceLegendItem({ db, schoolId, fileId, itemId, actor, label }) {
+  await updateDoc(doc(childCollection(db, schoolId, fileId, 'attendanceLegend'), itemId), { label: label.trim().slice(0, 80), updatedBy: actor.uid, updatedAt: serverTimestamp() });
+  driveSyncChanged(schoolId, { structure: true });
 }
 
 export async function deleteAttendanceLegendItem({ db, schoolId, fileId, itemId, mode = DATA_MODE }) {

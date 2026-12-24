@@ -92,7 +92,7 @@ export async function requestStaffChange({ schoolId, userId, operation, permissi
 
 // Adding staff and password-reset emails go through the Worker: the free Firebase plan has no Cloud Functions.
 // Errors carry details.reason so the staff screen's own messages (callableReason) still apply.
-async function staffWorkerPost(path, payload, { signedIn = true } = {}) {
+export async function staffWorkerPost(path, payload, { signedIn = true } = {}) {
   const fail = code => Object.assign(new Error(code), { code, details: { reason: code } });
   if (!isZokiClaudeConfigured()) throw fail('agent-not-configured');
   const user = auth.currentUser;

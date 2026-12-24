@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import { academicYearIdFromLegacy } from './academicYearRepository';
 import { schoolCollection, schoolDoc } from './paths';
+import { driveSyncChanged } from '../../utils/driveSyncPing.js';
 
 export const ENROLLMENT_STATUS = Object.freeze({
   ACTIVE: 'active',
@@ -173,6 +174,7 @@ export async function transferEnrollmentWithinYear({ db, schoolId, actor, studen
     createdBy: actor.uid, createdAt: serverTimestamp(),
   });
   await batch.commit();
+  driveSyncChanged(schoolId, { structure: true });
 }
 
 export async function promoteStudents({ db, schoolId, actor, selections, sourceAcademicYear, targetAcademicYear, targetClass, effectiveDate }) {

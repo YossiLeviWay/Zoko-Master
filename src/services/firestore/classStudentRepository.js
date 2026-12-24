@@ -14,6 +14,7 @@ import {
 import { schoolCollection, schoolDoc } from './paths';
 import { academicYearIdFromLegacy } from './academicYearRepository';
 import { enrollmentFields, studentEnrollmentId } from './studentLifecycleRepository';
+import { driveSyncChanged } from '../../utils/driveSyncPing.js';
 
 export const CLASS_STATUS = Object.freeze({ ACTIVE: 'active', ARCHIVED: 'archived' });
 export const STUDENT_STATUS = Object.freeze({
@@ -277,6 +278,7 @@ export async function createStudent({ db, schoolId, actor, input, classItem, stu
     updatedAt: serverTimestamp(),
   });
   await batch.commit();
+  driveSyncChanged(schoolId, { structure: true });
   // Every way of adding a student (students page, attendance sheet, bulk import) ends here, so the new
   // student also appears in the attendance sheets of their class. Best effort: the card is already saved.
   if (!studentId) {
@@ -300,6 +302,7 @@ export async function updateStudent({ db, schoolId, actor, student, input, class
       updatedAt: serverTimestamp(),
     });
   });
+  driveSyncChanged(schoolId, { structure: true });
 }
 
 export async function transferStudent({ db, schoolId, actor, student, nextClass, effectiveDate, reason }) {

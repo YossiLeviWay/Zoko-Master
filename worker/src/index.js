@@ -19,6 +19,11 @@ import {
   upsertApprovedPattern,
 } from './brain.js';
 import { EVENT_PAGE_CAP, eventPageContinues, eventRawFieldSample, eventScanQuery, firestoreParent } from './ganttEvents.js';
+import { pingSync, runNow, saveSync, syncStatus } from './driveSync/api.js';
+import { israelToday, syncSchool } from './driveSync/run.js';
+import { createSheets } from './driveSync/sheetsApi.js';
+import { createStore } from './driveSync/store.js';
+import { handleRoutines, messagePrincipal } from './routines.js';
 import { SNAPSHOT_TTL_MS, buildPersonalContext, buildPersonalSnapshot, buildReflectionRequest, compactPersonalContext, emptyProfile, mergeLearnedProfile, profileIsEmpty, profileText, sanitizeProfile, snapshotText } from './personalBrain.js';
 
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), {
@@ -163,6 +168,26 @@ async function firebaseAdminToken(env, scope = 'https://www.googleapis.com/auth/
   return (await response.json()).access_token;
 }
 
+// ---- Drive sync: Firestore and Google Sheets, both with the school's service account ----
+let cachedSheets = { token: '', expiresAt: 0 };
+async function sheetsToken(env) {
+  if (cachedSheets.expiresAt > Date.now() + 60000) return cachedSheets.token;
+  cachedSheets = { token: await firebaseAdminToken(env, 'https://www.googleapis.com/auth/spreadsheets'), expiresAt: Date.now() + 3000000 };
+  return cachedSheets.token;
+}
+const syncTools = env => ({
+  store: createStore({ projectId: env.FIREBASE_PROJECT_ID, token: () => adminToken(env), firestoreValue, plainValue }),
+  sheets: createSheets(() => sheetsToken(env)),
+});
+const SYNC_CRON = '* * * * *';
+
+async function syncDrives(env) {
+  if (!adminReady(env)) return;
+  for (const schoolId of configuredSchoolIds(env)) {
+    try { await syncSchool({ ...syncTools(env), schoolId }); }
+    catch (error) { console.error('drive-sync-failed', String(error?.message || error).slice(0, 120)); }
+  }
+}
 
 // ---- Sign-in accounts, through Firebase Auth's admin REST API (free on the Spark plan) ----
 let cachedIdentity = { token: '', expiresAt: 0 };
@@ -986,6 +1011,34 @@ async function handle(request, env, ctx) {
     }
     throw new Error('agent-not-configured');
   }
+  // The two-way sync with the school's Google Sheets. The settings and the reports are the principal's only.
+  if (url.pathname.startsWith('/v1/drive-sync') || url.pathname === '/v1/routines' || url.pathname === '/v1/principal-message') {
+    if (request.method !== 'POST') throw new Error('not-found');
+    if (!adminReady(env)) throw new Error('agent-not-configured');
+    if (!/^[\w-]{1,128}$/u.test(schoolId)) throw new Error('invalid-argument');
+    const tools = { ...syncTools(env), schoolId };
+    const ping = structure => {
+      const run = () => pingSync({ ...tools, structure }).catch(error => console.error('drive-sync-ping-failed', String(error?.message || error).slice(0, 120)));
+      if (ctx?.waitUntil) ctx.waitUntil(run()); else return run();
+      return undefined;
+    };
+    if (url.pathname === '/v1/routines') {
+      const result = await handleRoutines({ ...tools, actor, held: await heldStaffKeys(request, env, schoolId, actor), body, today: israelToday(Date.now()) });
+      if (result.recorded) await ping(false);
+      return json(result, 200, cors(request, env));
+    }
+    if (url.pathname === '/v1/principal-message') return json(await messagePrincipal({ ...tools, actor, body }), 200, cors(request, env));
+    if (url.pathname === '/v1/drive-sync/ping') { await ping(body.structure === true); return json({ ok: true }, 200, cors(request, env)); }
+    if (!actor.manager) throw new Error('permission-denied');
+    if (body.action === 'save') await saveSync({ ...tools, body });
+    else if (body.action === 'run') {
+      const { ran, busy } = await runNow({ ...tools, kind: body.kind });
+      if (busy) throw new Error('sync-busy');
+      const failed = ran.find(item => item.error);
+      if (failed) throw new Error(failed.error);
+    } else if (body.action !== 'status') throw new Error('invalid-argument');
+    return json(await syncStatus({ ...tools, account: env.FIREBASE_CLIENT_EMAIL }), 200, cors(request, env));
+  }
   // Adding a staff member, from the staff screen or a Zoki card.
   if (url.pathname === '/v1/staff/add' && request.method === 'POST') {
     if (!adminReady(env) || !env.FIREBASE_WEB_API_KEY) throw new Error('agent-not-configured');
@@ -1174,7 +1227,9 @@ export default {
       return json({ error: code, ...(error?.retryAfter ? { retryAfter: error.retryAfter } : {}) }, status, cors(request, env));
     }
   },
-  async scheduled(_event, env, context) {
+  async scheduled(event, env, context) {
+    // Every minute: the Drive sync only. The nightly trigger keeps its own work.
+    if (event?.cron === SYNC_CRON) { context.waitUntil(syncDrives(env)); return; }
     context.waitUntil(Promise.all([cleanupExpiredInbox(env), syncConfiguredSchools(env)]));
   },
 };

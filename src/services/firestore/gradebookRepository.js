@@ -10,6 +10,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { schoolCollection, schoolDoc, schoolSubcollection } from './paths';
+import { driveSyncChanged } from '../../utils/driveSyncPing.js';
 
 const DATA_MODE = 'nested';
 
@@ -125,4 +126,5 @@ export async function saveStudentGrades({ db, schoolId, gradebookId, actor, stud
     updatedBy: actor.uid,
     updatedAt: serverTimestamp(),
   }, { merge: true });
+  driveSyncChanged(schoolId);
 }

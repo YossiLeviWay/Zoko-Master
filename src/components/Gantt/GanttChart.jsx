@@ -27,6 +27,7 @@ import { usePermissions } from '../../hooks/usePermissions';
 import { CalendarDays, ChevronDown, Eye, Plus, Search, Settings } from 'lucide-react';
 import { academicYearDisplay, academicYearForDate } from '../../utils/academicYears';
 import { schoolCollection } from '../../services/firestore/paths';
+import { driveSyncChanged } from '../../utils/driveSyncPing.js';
 import { subscribeInitiativeTimeline } from '../../services/firestore/initiativeRepository';
 import { milestoneDate } from '../../utils/initiatives';
 import { hasSessionValue, readSessionValue, useSessionState } from '../../utils/sessionCache';
@@ -426,6 +427,7 @@ export default function GanttChart() {
           createdAt: new Date().toISOString()
         });
       }
+      driveSyncChanged(schoolId);
       setModalOpen(false);
     } catch (err) {
       setActionError('האירוע לא נשמר. הטיוטה פתוחה ואפשר לנסות שוב.');
@@ -436,6 +438,7 @@ export default function GanttChart() {
     if (!canDeleteCalendar || !editingEvent || !schoolId) return;
     try {
       await deleteDoc(doc(db, `events_${schoolId}`, editingEvent.id));
+      driveSyncChanged(schoolId);
       setModalOpen(false);
     } catch (err) {
       alert('שגיאה במחיקת האירוע: ');
@@ -460,7 +463,7 @@ export default function GanttChart() {
     const item=events.find(item=>item.id===payload.eventId);
     if(!item || !canEditCalendar || !isEventVisible(item))return;
     setSaving(true);setActionError('');
-    try {await updateDoc(doc(db,`events_${schoolId}`,item.id),{...calendarDateFields(dateKey(date)),category});}
+    try {await updateDoc(doc(db,`events_${schoolId}`,item.id),{...calendarDateFields(dateKey(date)),category});driveSyncChanged(schoolId);}
     catch{setActionError('האירוע לא הועבר. הוא נשאר בתאריך המקורי.');}finally{setSaving(false);}
   }
   function touchHandle(payload) {

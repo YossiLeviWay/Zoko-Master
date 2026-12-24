@@ -4,13 +4,14 @@ import { applyDashboardLayout } from '../utils/dashboardWidgets.js';
 import { releaseActionWrite, reserveActionWrite, summarizeAttendance } from '../utils/zokiActions.js';
 import { academicYearForDate } from '../utils/academicYears.js';
 import { schoolJobTitle } from '../utils/staffManagement.js';
+import { driveSyncChanged } from '../utils/driveSyncPing.js';
 
 const denied = text => ({ saved: false, text });
 const undoOf = (card, tool, fields) => ({ tool, allowed: true, write: true, fields, lines: ['ביטול הפעולה'], requestId: `${card.requestId}_undo` });
 const undoCreated = (card, kind, id) => (id ? undoOf(card, 'undo_created', { kind, id }) : null);
 
 async function defaultDeps() {
-  const [{ collection, doc, getDoc, getDocs, query, where, addDoc, deleteDoc, setDoc, updateDoc, arrayRemove }, { db }, attendance, classes, paths, tasks, teams, staffApi, lifecycle, deletion, staffRepo, years, worker] = await Promise.all([
+  const [{ collection, doc, getDoc, getDocs, query, where, addDoc, deleteDoc, setDoc, updateDoc, arrayRemove }, { db }, attendance, classes, paths, tasks, teams, staffApi, lifecycle, deletion, staffRepo, years, worker, drive] = await Promise.all([
     import('firebase/firestore'),
     import('../firebase.js'),
     import('./firestore/attendanceRepository.js'),
@@ -24,6 +25,7 @@ async function defaultDeps() {
     import('./firestore/staffManagementRepository.js'),
     import('./firestore/academicYearRepository.js'),
     import('./zokiClaudeService.js'),
+    import('./driveSyncService.js'),
   ]);
   const { saveAttendanceCell } = attendance;
   const { createClass, updateClass } = classes;
@@ -46,7 +48,7 @@ async function defaultDeps() {
     updateStaff: input => staffApi.updateStaffUser(input),
     setStaffRole: input => staffApi.setUserRole(input),
     deleteTask: input => tasks.deleteTask(input),
-    deleteEvent: (schoolId, id) => deleteDoc(doc(db, `events_${schoolId}`, id)),
+    deleteEvent: (schoolId, id) => deleteDoc(doc(db, `events_${schoolId}`, id)).then(() => driveSyncChanged(schoolId)),
     archiveClass: input => classes.setClassArchived(input),
     deleteTeam: (schoolId, id) => deleteDoc(schoolDoc(db, schoolId, 'teams', id)),
     removeTeamMembers: (schoolId, teamId, memberIds) => updateDoc(schoolDoc(db, schoolId, 'teams', teamId), { memberIds: arrayRemove(...memberIds) }),
@@ -79,8 +81,8 @@ async function defaultDeps() {
       const snap = await getDoc(doc(db, `events_${schoolId}`, id));
       return snap.exists() ? { id: snap.id, ...snap.data() } : null;
     },
-    updateEvent: (schoolId, id, patch) => updateDoc(doc(db, `events_${schoolId}`, id), patch),
-    restoreEvent: (schoolId, id, data) => setDoc(doc(db, `events_${schoolId}`, id), data),
+    updateEvent: (schoolId, id, patch) => updateDoc(doc(db, `events_${schoolId}`, id), patch).then(() => driveSyncChanged(schoolId)),
+    restoreEvent: (schoolId, id, data) => setDoc(doc(db, `events_${schoolId}`, id), data).then(() => driveSyncChanged(schoolId)),
     getDashboard: async uid => {
       const snap = await getDoc(doc(db, 'users', uid));
       return snap.exists() ? (snap.data().dashboardPreferences?.widgets || []) : [];
@@ -90,7 +92,15 @@ async function defaultDeps() {
       const snap = await getDoc(doc(db, 'users', userId));
       return snap.exists() ? snap.data() : null;
     },
-    addEvent: (schoolId, fields) => addDoc(collection(db, `events_${schoolId}`), fields),
+    addEvent: (schoolId, fields) => addDoc(collection(db, `events_${schoolId}`), fields).then(saved => { driveSyncChanged(schoolId); return saved; }),
+    saveQuestion: (schoolId, question) => drive.saveQuestion(schoolId, question),
+    stopQuestion: (schoolId, id) => drive.stopQuestion(schoolId, id),
+    sendToPrincipal: (schoolId, text) => drive.sendToPrincipal(schoolId, text),
+    attendanceSheets: async (schoolId, classId) => (await getDocs(query(schoolCollection(db, schoolId, 'files', 'nested'), where('fileType', '==', 'attendance')))).docs
+      .map(item => ({ id: item.id, ...item.data() })).filter(file => file.status !== 'archived' && !file.trashedAt && (!classId || file.classId === classId)),
+    readLegend: async (schoolId, fileId) => (await getDocs(collection(db, 'schools', schoolId, 'files', fileId, 'attendanceLegend'))).docs.map(item => ({ id: item.id, ...item.data() })),
+    addLegendItem: input => attendance.addAttendanceLegendItem({ db, ...input }),
+    renameLegendItem: input => attendance.renameAttendanceLegendItem({ db, ...input }),
     listClassStudents: async ({ schoolId, classId, gradeLevel }) => {
       const gradeKey = value => String(value || '').replace(/שכבת|שכבה|כיתה|כיתת/gu, '').replace(/[^\p{L}\p{N}]/gu, '');
       const [classSnap, studentSnap, enrollSnap] = await Promise.all([getDocs(schoolCollection(db, schoolId, 'classes')), getDocs(schoolCollection(db, schoolId, 'students')), getDocs(schoolCollection(db, schoolId, 'studentEnrollments')).catch(() => ({ docs: [] }))]);
@@ -279,6 +289,9 @@ export async function runZokiAction(card, context, deps) {
     if (code.includes('staff-not-found')) return denied('איש הצוות לא נמצא. לא נשמר דבר.');
     if (code.includes('multi-school')) return denied('איש הצוות שייך לכמה בתי ספר, ולכן השבתה תחסום אותו בכולם. אפשר להסיר את הגישה שלו לבית הספר הזה במקום. לא נשמר דבר.');
     if (/agent-not-configured|not-found|unreachable|Failed to fetch|NetworkError/iu.test(code)) return denied('השרת של זוקי לא זמין כרגע לשינוי הזה. לא נשמר דבר.');
+    if (code.includes('self-message')) return denied('זו הודעה למנהל, ואת/ה המנהל/ת. לא נשלח דבר.');
+    if (code.includes('principal-not-found')) return denied('לא מצאתי מנהל פעיל בבית הספר. לא נשלח דבר.');
+    if (code.includes('routine-limit')) return denied('יש כבר 20 שאלות פעילות לצוות. אפשר לעצור אחת ולנסות שוב.');
     if (/permission-denied|PERMISSION_DENIED/iu.test(code)) return denied('אין הרשאה לשמור את זה. לא נשמר דבר.');
     return denied('השמירה נדחתה. לא נשמר דבר.');
   }
@@ -326,6 +339,31 @@ async function perform(card, context, io) {
       : { ...previous, primaryStatusId: fields.statusId, note: previous.note || '' };
     await io.saveAttendanceCell({ db: io.db, schoolId, file, actor, studentId: fields.studentId, dateKey: fields.dateKey, value });
     return { saved: true, text: 'התא נשמר.', undo: { ...card, fields: { ...fields, statusId: previous.primaryStatusId, note: previous.note }, previous: value, requestId: `${card.requestId}_undo` } };
+  }
+  if (card.tool === 'create_staff_question') {
+    const { memberIds, ...question } = fields;
+    const saved = await io.saveQuestion(schoolId, { ...question, userIds: memberIds });
+    if (saved?.repeated) return denied('השאלה הזו כבר נשלחת לצוות.');
+    return { saved: true, text: 'השאלה נשלחה. התשובות יופיעו אצלך בדשבורד.', undo: undoOf(card, 'stop_staff_question', { id: saved.id }) };
+  }
+  if (card.tool === 'stop_staff_question') {
+    await io.stopQuestion(schoolId, fields.id);
+    return { saved: true, text: 'הפעולה בוטלה.' };
+  }
+  if (card.tool === 'message_principal') {
+    await io.sendToPrincipal(schoolId, fields.text);
+    return { saved: true, text: 'ההודעה נשלחה למנהל.' };
+  }
+  if (card.tool === 'set_legend_item') {
+    const sheets = await io.attendanceSheets(schoolId, fields.classId);
+    if (!sheets.length) return denied('לא מצאתי דף נוכחות. לא נשמר דבר.');
+    for (const file of sheets) {
+      const legend = await io.readLegend(schoolId, file.id);
+      const existing = legend.find(item => String(item.shortCode || '').trim() === fields.code);
+      if (existing) await io.renameLegendItem({ schoolId, fileId: file.id, itemId: existing.id, actor, label: fields.label });
+      else await io.addLegendItem({ schoolId, file, actor, order: legend.length, input: { label: fields.label, shortCode: fields.code, color: '#8b5cf6', type: fields.effect === 'neutral' ? 'action' : 'status', attendanceEffect: fields.effect } });
+    }
+    return { saved: true, text: `המקרא עודכן ב־${sheets.length} דפי נוכחות.` };
   }
   if (card.tool === 'create_personal_task') {
     const created = await io.createPersonalTask({ db: io.db, schoolId, user: actor, input: fields, requestId: card.requestId });

@@ -8,7 +8,8 @@ compatibility_date = "2026-08-26"
 enabled = true
 
 [triggers]
-crons = ["15 2 * * *"]
+# The first is the nightly work, the second is the Drive sync (docs/operations/drive-sync.md).
+crons = ["15 2 * * *", "* * * * *"]
 
 [vars]
 ZOKI_PROVIDER = "claude-first"

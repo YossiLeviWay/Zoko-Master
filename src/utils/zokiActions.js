@@ -13,6 +13,7 @@ const day = value => (/^\d{4}-\d{2}-\d{2}$/u.test(value || '') ? value : '');
 const id = value => (/^[\w-]{1,128}$/u.test(value || '') ? value : '');
 const ids = values => [...new Set((Array.isArray(values) ? values : String(values || '').split(/[,\s]+/u)).map(id).filter(Boolean))].slice(0, 50);
 
+export const WEEKDAY_NAMES = Object.freeze(['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי']);
 const spec = (keys, write, sanitize, lines) => ({ keys, write, sanitize, lines });
 
 export const STUDENT_STATUS_LABELS = Object.freeze({
@@ -171,6 +172,23 @@ const SPECS = {
     if (!userId) return { error: 'חסר איש צוות.' };
     return { value: { userId, active: input.active === true } };
   }, fields => [fields.active ? `הפעלה מחדש של ${fields.userId}` : `השבתת ${fields.userId}`, 'אין מחיקה.']),
+  create_staff_question: spec(['tasks.assignMandatory'], true, input => {
+    const title = text(input.title, 180);
+    if (title.length < 2) return { error: 'חסרה השאלה לצוות.' };
+    const every = input.every === 'week' ? 'week' : 'day';
+    const weekday = every === 'week' && Number.isInteger(Number(input.weekday)) && Number(input.weekday) >= 0 && Number(input.weekday) <= 4 ? Number(input.weekday) : 0;
+    return { value: { title, every, weekday, memberIds: ids(input.memberIds), contact: input.contact === true } };
+  }, fields => [`שאלה לצוות: ${fields.title}`, fields.every === 'week' ? `בכל שבוע, מיום ${WEEKDAY_NAMES[fields.weekday]}` : 'בכל יום לימודים', fields.memberIds.length ? `אל: ${fields.memberIds.join(', ')}` : 'אל: כל המחנכים', fields.contact && 'תשובת „כן” נרשמת בדף הנוכחות']),
+  message_principal: spec(['tasks.viewOwn'], true, input => {
+    const message = String(input.text || '').trim().slice(0, 2000);
+    return message.length < 2 ? { error: 'חסר תוכן להודעה.' } : { value: { text: message } };
+  }, fields => ['הודעה למנהל', fields.text]),
+  set_legend_item: spec(['attendance_edit'], true, input => {
+    const code = text(input.code, 4);
+    const label = text(input.label, 80);
+    if (!code || label.length < 2) return { error: 'חסרים קוד או שם למקרא.' };
+    return { value: { code, label, effect: ['present', 'absent', 'excused_absence', 'approved_activity'].includes(input.effect) ? input.effect : 'neutral', classId: id(input.classId) } };
+  }, fields => [`מקרא הנוכחות: ${fields.code} - ${fields.label}`, fields.classId ? `כיתה: ${fields.classId}` : 'בכל הכיתות']),
   set_dashboard_layout: spec(['tasks.viewOwn'], true, input => {
     const op = ['add', 'remove', 'move', 'resize'].includes(input.op) ? input.op : '';
     if (!op) return { error: 'חסרה פעולה לדשבורד.' };
