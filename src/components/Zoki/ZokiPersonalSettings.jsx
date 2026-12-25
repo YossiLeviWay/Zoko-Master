@@ -53,8 +53,8 @@ export default function ZokiPersonalSettings({ schoolId, manager = false, onClos
     catch { setMessage('לא ניתן לטעון עוד זיכרונות.'); }
     finally { setBusy(false); }
   }
-  return <div className="zoki-brain-overlay"><aside className="zoki-brain-panel" role="dialog" aria-modal="true" aria-label="הזיכרון האישי של זוקי">
-    <header><h2>מה זוקי זוכר עליי</h2><button type="button" onClick={onClose}>סגירה</button></header>
+  return <div className="zoki-brain-overlay"><aside className="zoki-brain-panel" role="dialog" aria-label="הזיכרון האישי של זוקי">
+    <header><h2>מה זוקי זוכר עליי</h2><button type="button" autoFocus onClick={onClose} aria-label="סגירת ההגדרות וחזרה לשיחה">חזרה לשיחה</button></header>
     <div className="zoki-brain-body">
       {manager && <ZokiActivitySettings schoolId={schoolId} />}
       {manager && isZokiClaudeConfigured() && <DriveSyncSettings schoolId={schoolId} />}

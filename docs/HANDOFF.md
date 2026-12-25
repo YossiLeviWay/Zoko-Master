@@ -74,6 +74,8 @@ few menus and little text, high contrast, mobile friendly, and a beginner-teache
   past the Claude allowance, or on the school-model path. Stored in `zokiPersonalBrain/{uid}__{schoolId}` (Worker only, denied in `firestore.rules`); the owner reads and clears it via
   GET `/v1/zoki/personal-brain` and POST `/v1/zoki/personal-brain/clear` (shown in "מה זוקי זוכר עליי"). Never visible to managers, never merged into the school brain. Needs `wrangler deploy`.
 - **Drive sync and staff questions (Dec 2026):** `docs/operations/drive-sync.md`. Off until connected on the settings screen. Needs `wrangler deploy` with the every-minute cron.
+- **Zoki floating window (Dec 2026):** `useFloatingWindow` + `utils/floatingWindow.js`. Computer: drag by the header, resize by the edges. Phone: bottom sheet (half / nearly full).
+  Non-modal on purpose: never add a backdrop, and open settings inside `.zoki-chat`. It stays loaded while minimized, so an answer can arrive (red dot on the launcher).
 - **Bugs found and fixed this round:** App Check JWT signature was parsed as JSON in the Worker (`decodeJwtPart`), `functions/`
   dependencies missing in the Firebase workflow, CSP meta tag lacked `*.workers.dev`.
 - **In progress:** answer streaming (merged), a fast small model with automatic escalation to the strong one on timeout (Mac session

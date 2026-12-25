@@ -1,4 +1,5 @@
-import { Component, useState } from 'react';
+import { Component, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import zokiAvatar from '../../assets/zoki-avatar-minimal.svg';
 import ZokiPage from './ZokiPage.jsx';
@@ -33,12 +34,27 @@ class ZokiPanelErrorBoundary extends Component {
 
 export default function ZokiLauncher() {
   const { userData, selectedSchool, isPending, isPlatformAdmin } = useAuth();
+  const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
-  if (isPlatformAdmin() || isPending() || !(selectedSchool || userData?.schoolId)) return null;
+  const [loaded, setLoaded] = useState(false);
+  const [unread, setUnread] = useState(false);
+  const launcher = useRef(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open) launcher.current?.focus({ preventScroll: true });
+    wasOpen.current = open;
+  }, [open]);
+  // Zoki has a page of its own; two copies of one conversation would only confuse.
+  if (pathname === '/zoki' || isPlatformAdmin() || isPending() || !(selectedSchool || userData?.schoolId)) return null;
+  const show = () => { setLoaded(true); setOpen(true); setUnread(false); };
+  const minimize = () => setOpen(false);
+  const label = unread ? 'פתיחת זוקי, יש תשובה חדשה' : 'פתיחת זוקי';
   return <>
-    {open && <ZokiPanelErrorBoundary onClose={() => setOpen(false)}><ZokiPage embedded onMinimize={() => setOpen(false)} /></ZokiPanelErrorBoundary>}
-    {!open && <button type="button" className="zoki-launcher" onClick={() => setOpen(true)} aria-label="פתיחת העוזר" title="פתיחת העוזר">
+    {loaded && <ZokiPanelErrorBoundary onClose={() => { setOpen(false); setLoaded(false); }}><ZokiPage embedded open={open} onMinimize={minimize} onAnswer={() => { if (!open) setUnread(true); }} /></ZokiPanelErrorBoundary>}
+    {!open && <button ref={launcher} type="button" className="zoki-launcher" onClick={show} aria-label={label} title={label}>
       <img src={zokiAvatar} alt="" />
+      {unread && <span className="zoki-unread" aria-hidden="true" />}
     </button>}
+    <span className="zoki-sr-only" role="status">{unread && !open ? 'זוקי ענה' : ''}</span>
   </>;
 }
