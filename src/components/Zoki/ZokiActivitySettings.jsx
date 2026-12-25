@@ -31,7 +31,6 @@ export default function ZokiActivitySettings({ schoolId }) {
   );
   return (
     <section className="zoki-activity-settings">
-      <h3>כמה זוקי יוזם</h3>
       <label>רמה לכל בית הספר {levelSelect(settings.schoolLevel, value => set({ schoolLevel: value }), 'רמה לבית הספר')}</label>
       <p className="zoki-activity-hint">{ACTIVITY_LEVELS.find(item => item.value === settings.schoolLevel)?.hint}</p>
       <div>
@@ -39,7 +38,7 @@ export default function ZokiActivitySettings({ schoolId }) {
         <ul>
           {Object.entries(settings.userLevels).map(([uid, value]) => (
             <li key={uid}>{staff.find(person => person.id === uid)?.name || 'איש צוות'} {levelSelect(value, next => setPerson(uid, next), 'רמה לאיש הצוות')}
-              <button type="button" onClick={() => setPerson(uid, null)}>הסרה</button></li>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPerson(uid, null)}>הסרה</button></li>
           ))}
         </ul>
         <select aria-label="הוספת חריג" value={pick} onChange={event => { if (event.target.value) setPerson(event.target.value, settings.schoolLevel); setPick(''); }}>
@@ -47,9 +46,9 @@ export default function ZokiActivitySettings({ schoolId }) {
           {staff.filter(person => settings.userLevels[person.id] === undefined).map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
         </select>
       </div>
-      <label>שעות שקט מ־<input type="time" value={settings.quietFrom} onChange={event => set({ quietFrom: event.target.value })} /> עד <input type="time" value={settings.quietTo} onChange={event => set({ quietTo: event.target.value })} /></label>
-      <label>היעדרות בלי קשר עוברת למנהל אחרי <input type="number" min="1" max="14" value={settings.escalateDays} onChange={event => set({ escalateDays: event.target.value })} /> ימים (ברמה 3)</label>
-      <button type="button" disabled={busy} onClick={save}>שמירה</button>
+      <div className="zoki-times" role="group" aria-label="שעות שקט"><label>שעות שקט, מ־<input type="time" value={settings.quietFrom} onChange={event => set({ quietFrom: event.target.value })} /></label><label>עד<input type="time" value={settings.quietTo} onChange={event => set({ quietTo: event.target.value })} /></label></div>
+      <label>אחרי כמה ימים היעדרות בלי קשר עוברת למנהל (ברמה 3)<input type="number" min="1" max="14" value={settings.escalateDays} onChange={event => set({ escalateDays: event.target.value })} /></label>
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>שמירה</button>
       {status && <p role="status">{status}</p>}
     </section>
   );

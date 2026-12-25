@@ -53,10 +53,10 @@ export default function DriveSyncSettings({ schoolId }) {
     finally { setBusy(false); }
   }
   const classes = data?.classes || [];
+  const copyAccount = () => navigator.clipboard.writeText(data.account).then(() => setMessage('הכתובת הועתקה.')).catch(() => setMessage('לא הצלחתי להעתיק. אפשר לסמן את הכתובת ולהעתיק.'));
   return (
     <section className="zoki-activity-settings zoki-drive-sync">
-      <h3>סנכרון עם הדרייב</h3>
-      {data && <p className="zoki-activity-hint">לשתף כל קובץ, כעורך, עם: <code dir="ltr">{data.account}</code></p>}
+      {data && <div className="zoki-share"><span>לשתף כל קובץ, כעורך, עם:</span><code dir="ltr">{data.account}</code><button type="button" onClick={copyAccount}>העתקת הכתובת</button></div>}
       {data && SYNC_PARTS.map(item => <Part key={item.kind} {...item} part={data[item.kind]} classes={classes} busy={busy} act={act} />)}
       {(message || busy) && <p role="status">{busy ? 'רגע…' : message}</p>}
     </section>

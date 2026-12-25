@@ -72,7 +72,7 @@
 .zoki-knowledge-card { display: grid; gap: .8rem; margin-bottom: .9rem; padding: 1rem; border: 1px solid #eadde2; border-radius: 16px; background: white; }.zoki-knowledge-card footer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; align-items: end; }.zoki-knowledge-advanced { border-top: 1px solid #eee2e6; padding-top: .65rem; }.zoki-knowledge-advanced summary { color: #765f69; font-size: .8rem; font-weight: 700; cursor: pointer; }.zoki-knowledge-advanced[open] summary { margin-bottom: .75rem; }.zoki-delete-entry { width: fit-content; display: inline-flex; align-items: center; gap: .35rem; border: 0; background: transparent; color: #a52a3e; cursor: pointer; font: inherit; font-size: .78rem; }
 .zoki-audience-picker { margin: 0; padding: .75rem; border: 1px solid #eadde2; border-radius: 12px; background: #fffafb; }.zoki-audience-picker legend { padding-inline: .35rem; color: #57414b; font-size: .82rem; font-weight: 700; }.zoki-audience-picker > span { color: #8b747d; font-size: .8rem; }.zoki-audience-picker > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem .8rem; max-height: 180px; overflow-y: auto; }.zoki-audience-picker label { display: flex; grid-template-columns: none; align-items: center; gap: .45rem; padding: .4rem .5rem; border-radius: 8px; background: white; font-weight: 500; }.zoki-audience-picker input { width: auto; margin: 0; }
 .zoki-brain-actions { display: flex; align-items: center; justify-content: flex-end; gap: .7rem; padding: 1rem 1.5rem; border-top: 1px solid #eadde2; }.zoki-brain-actions > span { margin-left: auto; color: #6f5963; font-size: .8rem; }
-@media (max-width: 768px) { .zoki-shell { padding-inline: .7rem; }.zoki-hero { align-items: flex-start; }.zoki-identity > img { width: 78px; height: 78px; }.zoki-hero > button { font-size: 0; padding: .65rem; }.zoki-messages { max-height: calc(100vh - 300px); padding: 1rem; }.zoki-empty { margin: 1rem auto; }.zoki-empty > div, .zoki-window .zoki-empty > div { grid-template-columns: 1fr; }.zoki-message { max-width: 92%; }.zoki-inline-action > div { grid-template-columns: 1fr; }.zoki-task-confirmation dl { grid-template-columns: 1fr; }.zoki-task-result { align-items: flex-start; flex-wrap: wrap; }.zoki-task-result button { margin-right: 0; }.zoki-launcher { left: .75rem; bottom: .75rem; width: 56px; min-width: 56px; height: 56px; }.zoki-launcher img { width: 56px; height: 56px; }.zoki-window { inset: .5rem; width: auto; height: auto; border-radius: 18px; }.zoki-window-header small { display: none; }.zoki-window-header nav .zoki-end-conversation span { display: none; }.zoki-knowledge-card footer, .zoki-audience-picker > div { grid-template-columns: 1fr; } }
+@media (max-width: 768px) { .zoki-shell { padding-inline: .7rem; }.zoki-hero { align-items: flex-start; }.zoki-identity > img { width: 78px; height: 78px; }.zoki-hero > button { font-size: 0; padding: .65rem; }.zoki-messages { max-height: calc(100vh - 300px); padding: 1rem; }.zoki-empty { margin: 1rem auto; }.zoki-empty > div, .zoki-window .zoki-empty > div { grid-template-columns: 1fr; }.zoki-message { max-width: 92%; }.zoki-inline-action > div { grid-template-columns: 1fr; }.zoki-task-confirmation dl { grid-template-columns: 1fr; }.zoki-task-result { align-items: flex-start; flex-wrap: wrap; }.zoki-task-result button { margin-right: 0; }.zoki-launcher { left: .75rem; bottom: .75rem; width: 56px; min-width: 56px; height: 56px; }.zoki-launcher img { width: 56px; height: 56px; }.zoki-window-header small { display: none; }.zoki-window-header nav .zoki-end-conversation span { display: none; }.zoki-knowledge-card footer, .zoki-audience-picker > div { grid-template-columns: 1fr; } }
 
 /* ===== Simple chat window ===== */
 .zoki-window { width: min(420px, calc(100vw - 2rem)); height: min(620px, calc(100vh - 2rem)); border: 0; border-radius: 24px; box-shadow: 0 20px 60px rgba(35, 20, 27, .28), 0 0 0 1px rgba(111, 74, 88, .10); }
@@ -96,7 +96,6 @@
 .zoki-composer > button { align-self: end; width: 48px; height: 48px; border-radius: 16px; }
 .zoki-composer > button:disabled { opacity: .5; }
 .zoki-window button:focus-visible, .zoki-window textarea:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
-@media (max-width: 768px) { .zoki-window { inset: 0; width: auto; height: auto; border-radius: 0; } }
 
 /* The chat must shrink to the window: the composer is always fully visible, only the messages scroll. */
 .zoki-window .zoki-chat { grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
@@ -130,3 +129,73 @@
 .zoki-drive-sync details > div { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.8rem; }
 .zoki-drive-sync button { min-height: 44px; padding: 0.4rem 0.9rem; border: 1px solid var(--border, #cbd5e1); border-radius: 10px; background: #fff; color: inherit; font-weight: 600; cursor: pointer; }
 .zoki-drive-sync button:disabled { opacity: 0.5; cursor: default; }
+
+/* ===== Floating window: it never blocks the page ===== */
+.zoki-floating-layer[hidden] { display: none; }
+.zoki-window { inset: auto; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow: visible; }
+.zoki-window:focus { outline: none; }
+.zoki-window > .zoki-window-header { grid-row: 1; border-radius: 24px 24px 0 0; }
+.zoki-window > .zoki-chat, .zoki-window > .zoki-view { grid-row: 2; grid-column: 1; min-height: 0; border-radius: 0 0 24px 24px; }
+.zoki-window[data-mode="float"] > .zoki-window-header { cursor: move; user-select: none; }
+.zoki-window-header { touch-action: none; }
+.zoki-window-header nav { flex: none; }
+.zoki-window-header nav .zoki-minimize-button, .zoki-window-header nav > button { width: 44px; min-width: 44px; height: 44px; padding: 0; border-radius: 12px; cursor: pointer; }
+.zoki-window-header nav .zoki-menu-button { width: 44px; min-width: 44px; height: 44px; }
+.zoki-window-header nav > button[aria-pressed="true"] { background: #f6e3e9; color: #870335; }
+.zoki-resize { position: absolute; z-index: 5; top: -6px; right: -6px; width: 22px; height: 22px; cursor: nesw-resize; touch-action: none; }
+.zoki-window[data-mode="dock"] { left: 12px; top: 12px; bottom: 12px; width: 400px; height: auto; border-radius: var(--panel-radius, 20px); box-shadow: 0 0 0 1px rgba(111, 74, 88, .16); }
+html[data-zoki="dock"] .app-layout { padding-left: 424px; }
+html[data-zoki="dock"] .app-version { left: 428px; }
+
+.zoki-view { position: relative; z-index: 4; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; background: #fff; }
+.zoki-view > header { display: flex; align-items: center; gap: .4rem; padding: .35rem .6rem; border-bottom: 1px solid #f0e4e8; }
+.zoki-view > header h2 { margin: 0; color: #2d1d24; font-size: 1.05rem; }
+.zoki-view > header button { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 12px; background: transparent; color: #5b4450; cursor: pointer; }
+.zoki-view > header button:hover { background: #f6ecef; color: #870335; }
+.zoki-view .zoki-brain-body { padding: .8rem .9rem 1.2rem; overscroll-behavior: contain; }
+.zoki-view .zoki-knowledge-card footer, .zoki-view .zoki-audience-picker > div { grid-template-columns: 1fr; }
+.zoki-view .zoki-brain-actions { padding: .7rem .9rem; }
+.zoki-brain-body input, .zoki-brain-body textarea, .zoki-brain-body select { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.zoki-brain-body input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
+.zoki-brain-body label:has(> input[type="checkbox"]) { display: flex; align-items: center; gap: .55rem; min-height: 44px; }
+.zoki-window summary:focus-visible, .zoki-window input:focus-visible, .zoki-window select:focus-visible, .zoki-launcher:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+
+.zoki-settings { display: grid; align-content: start; gap: .6rem; }
+.zoki-group { border: 1px solid #e3d3d9; border-radius: 14px; background: #fff; }
+.zoki-group > summary { min-height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 0 .9rem; color: #2d1d24; font-weight: 700; cursor: pointer; list-style: none; }
+.zoki-group > summary::-webkit-details-marker { display: none; }
+.zoki-group > summary::after { content: ""; width: 8px; height: 8px; border: solid #6b5560; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.zoki-group[open] > summary::after { transform: rotate(-135deg); }
+.zoki-group > section { display: grid; gap: .8rem; padding: .2rem .9rem 1rem; }
+.zoki-group p { margin: 0; color: #5b4852; font-size: .88rem; line-height: 1.5; }
+.zoki-group .btn { min-height: 44px; justify-self: start; }
+.zoki-activity-settings ul { display: grid; gap: .5rem; margin: .4rem 0; padding: 0; list-style: none; }
+.zoki-activity-settings li { display: grid; grid-template-columns: 1fr auto; gap: .4rem; align-items: center; }
+.zoki-drive-sync details > summary { min-height: 44px; display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+.zoki-drive-sync details { padding-block: .2rem; }
+.zoki-drive-sync details[open] { padding-bottom: .8rem; }
+.zoki-times { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
+.zoki-times input { min-height: 46px; appearance: none; -webkit-appearance: none; }
+.zoki-share { display: grid; gap: .4rem; justify-items: start; font-size: .9rem; }
+.zoki-share code { max-width: 100%; padding: .45rem .6rem; border-radius: 8px; background: #f6eff1; font-size: .82rem; text-align: left; }
+
+.zoki-launcher-dot { position: absolute; top: 2px; right: 2px; width: 14px; height: 14px; border: 2px solid #fff; border-radius: 50%; background: #c2185b; }
+.zoki-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Phone: a sheet over the lower half. The page above it stays visible, scrolls and can be tapped. */
+@media (max-width: 768px) {
+  .zoki-window[data-mode="sheet"] { left: 0; right: 0; bottom: var(--zoki-keyboard, 0px); width: auto; max-width: none; height: 56dvh; max-height: calc(100dvh - var(--zoki-keyboard, 0px) - 8px); padding-bottom: env(safe-area-inset-bottom); border-radius: 20px 20px 0 0; background: #fff; box-shadow: 0 -10px 34px rgba(35, 20, 27, .22), 0 0 0 1px rgba(111, 74, 88, .12); transition: height .2s ease; }
+  .zoki-window[data-mode="sheet"][data-snap="full"] { height: calc(100dvh - 56px); }
+  .zoki-window[data-mode="sheet"] > .zoki-window-header { position: relative; min-height: 60px; padding: .75rem .7rem .3rem; border-radius: 20px 20px 0 0; }
+  .zoki-window[data-mode="sheet"] > .zoki-chat, .zoki-window[data-mode="sheet"] > .zoki-view { border-radius: 0; }
+  .zoki-window[data-mode="sheet"] .zoki-window-header img { width: 36px; height: 36px; }
+  .zoki-window[data-mode="sheet"] .zoki-empty { margin: .2rem auto; }
+  .zoki-window[data-mode="sheet"] .zoki-empty > img { display: none; }
+  .zoki-window[data-mode="sheet"] .zoki-empty h2 { margin: 0 0 .6rem; }
+  .zoki-window[data-mode="sheet"] .zoki-empty { width: 100%; }
+  .zoki-window[data-mode="sheet"] .zoki-composer textarea { height: 48px; }
+  .zoki-grabber { position: absolute; top: 6px; left: 50%; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px; background: #b9a3ac; }
+  html[data-zoki^="sheet"] .app-layout .app-main { padding-bottom: 56dvh; }
+}
+@media (prefers-reduced-motion: reduce) { .zoki-window, .zoki-launcher { transition: none !important; } .zoki-thinking span { animation: none; } }
+@media (forced-colors: active) { .zoki-window { border: 2px solid CanvasText; } }

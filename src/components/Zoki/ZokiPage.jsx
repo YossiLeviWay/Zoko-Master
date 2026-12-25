@@ -5,7 +5,7 @@ import { workspaceAction } from '../../services/firestore/taskWorkspaceRepositor
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getDocs, query, where } from 'firebase/firestore';
-import { ArrowDown, CheckCircle2, CircleStop, MoreHorizontal, Minus, Pencil, Plus, Save, Send, Settings2, ShieldCheck, Trash2, X } from 'lucide-react';
+import { ArrowDown, CheckCircle2, ChevronDown, ChevronUp, CircleStop, MoreHorizontal, Minus, PanelLeft, Pencil, Plus, Save, Send, Settings2, ShieldCheck, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { db } from '../../firebase.js';
 import { callableReason, executeZokiAttendance, executeZokiCalendarEvent, executeZokiCalendarEventCancel, executeZokiCalendarEventUpdate, executeZokiContact, executeZokiDirectPermission, executeZokiGrade, executeZokiResourceAccess, executeZokiResourceCreate, executeZokiResourceMove, executeZokiResourceRename, executeZokiRoleAssignment, executeZokiStudentNote, executeZokiStudentTrack, executeZokiStudentTransfer, executeZokiTask, executeZokiTaskAssignment, executeZokiTaskDetails, executeZokiTaskStatus, executeZokiTeamCreate, executeZokiTeamManager, executeZokiTeamMembership, fileTrashAction } from '../../services/adminUserService.js';
@@ -23,6 +23,7 @@ import ZokiText from './ZokiText.jsx';
 import { sendZokiTaskWorkflowCommand, storeZokiTaskDraft, ZOKI_TASK_WORKFLOW_UPDATE } from '../../utils/zokiTaskWorkflowBridge.js';
 import zokiAvatar from '../../assets/zoki-avatar-minimal.svg';
 import './Zoki.css';
+import ZokiPanel from './ZokiPanel.jsx';
 import ZokiPersonalSettings from './ZokiPersonalSettings.jsx';
 import { isZokiAgentConfigured, zokiRequest, zokiSourcePaths, syncPersonalAgentConversation } from '../../services/zokiAgentService.js';
 import { warmZokiConnection } from '../../services/zokiClaudeService.js';
@@ -90,7 +91,7 @@ export default function ZokiPage(props) {
   return <ScopedZokiPage key={`${currentUser.uid}:${schoolId}:${revision}`} {...props} />;
 }
 
-function ScopedZokiPage({ embedded = false, onMinimize = () => undefined }) {
+function ScopedZokiPage({ embedded = false, visible = true, frame = null, onMinimize = () => undefined, onUnread = () => undefined }) {
   const { userData, currentUser, selectedSchool, isPrincipal, isGlobalAdmin } = useAuth();
   const navigate = useNavigate();
   const schoolId = selectedSchool || userData?.schoolId;
@@ -235,9 +236,36 @@ function ScopedZokiPage({ embedded = false, onMinimize = () => undefined }) {
 
   useEffect(() => {
     const container = messagesRef.current;
-    if (!container) return;
+    if (!container || (!messages.length && !loading)) return;
     container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
-  }, [messages, loading]);
+  }, [messages, loading, visible]);
+
+  // An answer that arrives while the window is put away is announced on Zoki's button.
+  const wasLoading = useRef(false);
+  useEffect(() => {
+    if (wasLoading.current && !loading && !visible) onUnread();
+    wasLoading.current = loading;
+  }, [loading, visible, onUnread]);
+
+  // Opening moves the keyboard into the window. On a phone the field is not focused, so the on-screen keyboard stays down.
+  const windowRef = useRef(null);
+  const sheet = frame?.mode === 'sheet';
+  useEffect(() => {
+    if (!embedded || !visible) return;
+    const target = sheet ? windowRef.current : windowRef.current?.querySelector('#zoki-question');
+    target?.focus({ preventScroll: true });
+  }, [embedded, visible, sheet]);
+
+  const panelOpen = personalOpen || brainOpen;
+  const closePanel = () => { setPersonalOpen(false); setBrainOpen(false); windowRef.current?.querySelector('.zoki-menu-button')?.focus(); };
+  // Escape goes back one step, and only when the keyboard is inside Zoki's window.
+  function stepBack(event) {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    if (menuOpen) setMenuOpen(false);
+    else if (panelOpen) closePanel();
+    else onMinimize();
+  }
 
   function scrollToLatestMessage() {
     const container = messagesRef.current;
@@ -1236,25 +1264,46 @@ function ScopedZokiPage({ embedded = false, onMinimize = () => undefined }) {
     }
   }
 
-  return <div className={embedded ? 'zoki-floating-layer' : 'page zoki-page'}>
-    <div className={embedded ? 'zoki-window' : 'page-content zoki-shell'}>
-      <header className="zoki-window-header">
-        <div><img src={zokiAvatar} alt="" /><span><strong>{greeting}</strong><small>שאלו, בקשו פעולה או צרו משימה</small><small dir="ltr">build {import.meta.env.APP_COMMIT_SHA || 'local'}</small></span></div>
+  const panels = <>
+    {personalOpen && <ZokiPersonalSettings key={schoolId} schoolId={schoolId} manager={canManage} embedded={embedded} onClose={closePanel} />}
+    {brainOpen && <ZokiPanel title="הוראות וידע לצוות" embedded={embedded} onClose={closePanel}>
+      <div className="zoki-brain-body"><label>הנחיות כלליות<textarea rows={4} maxLength={8000} value={brainDraft.instructions} onChange={event => setBrainDraft(previous => ({ ...previous, instructions: event.target.value }))} placeholder="לדוגמה: בשאלות על טיולים יש להפנות תחילה לנוהל הבטיחות…" /></label>
+        <div className="zoki-knowledge-head"><div><h3>נהלים, כללים ומידע</h3><span>{brainDraft.entries.length} פריטים</span></div><button type="button" className="btn btn-secondary btn-sm" onClick={() => setBrainDraft(previous => ({ ...previous, entries: [...previous.entries, { ...EMPTY_ENTRY, id: `knowledge_${Date.now()}` }] }))}><Plus size={14} /> הוספת פריט</button></div>
+        {brainDraft.entries.length === 0 && <div className="zoki-no-knowledge">עדיין לא הוזן ידע בית־ספרי.</div>}
+        {brainDraft.entries.map((entry, index) => <article className="zoki-knowledge-card" key={entry.id || index}><label>כותרת<input value={entry.title} maxLength={160} onChange={event => updateEntry(index, 'title', event.target.value)} placeholder="שם הנוהל או הכלל" /></label><label>תוכן<textarea rows={4} value={entry.body} maxLength={6000} onChange={event => updateEntry(index, 'body', event.target.value)} placeholder="המידע שהעוזר צריך לדעת…" /></label><details className="zoki-knowledge-advanced"><summary>אפשרויות מתקדמות</summary><footer><label>קטגוריה<input value={entry.category} maxLength={80} onChange={event => updateEntry(index, 'category', event.target.value)} /></label><label>מצב<select value={entry.status} onChange={event => updateEntry(index, 'status', event.target.value)}><option value="published">מפורסם</option><option value="draft">טיוטה</option></select></label><label>קהל<select value={entry.audience?.type || 'school'} onChange={event => updateEntry(index, 'audience', { type: event.target.value, roleIds: [], userIds: [] })}><option value="school">כל צוות בית הספר</option><option value="roles">תפקידים מסוימים</option><option value="users">משתמשים מסוימים</option></select></label><label>בתוקף עד<input type="date" value={entry.validUntil || ''} onChange={event => updateEntry(index, 'validUntil', event.target.value)} /></label></footer>
+          {entry.audience?.type === 'roles' && <fieldset className="zoki-audience-picker"><legend>אילו תפקידים יוכלו לקבל את המידע?</legend>{audienceLoading ? <span>טוען תפקידים…</span> : audienceRoles.length > 0 ? <div>{audienceRoles.map(role => <label key={role.id}><input type="checkbox" checked={(entry.audience.roleIds || []).includes(role.id)} onChange={() => toggleAudienceEntry(index, 'roleIds', role.id)} /> {displayName(role, 'תפקיד')}</label>)}</div> : <span>לא נמצאו תפקידים מוגדרים.</span>}</fieldset>}
+          {entry.audience?.type === 'users' && <fieldset className="zoki-audience-picker"><legend>אילו אנשי צוות יוכלו לקבל את המידע?</legend>{audienceLoading ? <span>טוען אנשי צוות…</span> : audienceStaff.length > 0 ? <div>{audienceStaff.map(staff => <label key={staff.id}><input type="checkbox" checked={(entry.audience.userIds || []).includes(staff.id)} onChange={() => toggleAudienceEntry(index, 'userIds', staff.id)} /> {displayName(staff, 'איש צוות')}</label>)}</div> : <span>לא נמצאו אנשי צוות פעילים.</span>}</fieldset>}</details><button type="button" className="zoki-delete-entry" onClick={() => setBrainDraft(previous => ({ ...previous, entries: previous.entries.filter((_, itemIndex) => itemIndex !== index) }))}><Trash2 size={15} /> מחיקת הפריט</button>
+        </article>)}
+      </div>
+      <footer className="zoki-brain-actions">{brainMessage && <span>{brainMessage}</span>}<button type="button" className="btn btn-secondary" onClick={() => { setBrainDraft(brain); closePanel(); }}>ביטול</button><button type="button" className="btn btn-primary" disabled={savingBrain} onClick={persistBrain}><Save size={16} /> {savingBrain ? 'שומר…' : 'שמירת ההגדרות'}</button></footer>
+    </ZokiPanel>}
+  </>;
+
+  return <div className={embedded ? 'zoki-floating-layer' : 'page zoki-page'} hidden={embedded && !visible}>
+    <div ref={windowRef} {...(embedded ? { className: 'zoki-window', role: 'region', 'aria-label': 'זוקי', tabIndex: -1, 'data-mode': frame.mode, 'data-snap': frame.snap, style: frame.style, onKeyDown: stepBack } : { className: 'page-content zoki-shell' })}>
+      {frame?.mode === 'float' && <span className="zoki-resize" aria-hidden="true" {...frame.resizeHandlers} />}
+      <header className="zoki-window-header" {...(embedded ? frame.moveHandlers : {})}>
+        {sheet && <span className="zoki-grabber" aria-hidden="true" />}
+        <div><img src={zokiAvatar} alt="" /><span><strong>{embedded ? 'זוקי' : greeting}</strong><small>שאלו, בקשו פעולה או צרו משימה</small>{!embedded && <small dir="ltr">build {import.meta.env.APP_COMMIT_SHA || 'local'}</small>}</span></div>
         <nav aria-label="פעולות שיחה">
+          {sheet && <button type="button" onClick={frame.toggleSnap} aria-label={frame.snap === 'full' ? 'הקטנת החלון' : 'הגדלת החלון'} title={frame.snap === 'full' ? 'הקטנה' : 'הגדלה'}>{frame.snap === 'full' ? <ChevronDown size={20} /> : <ChevronUp size={20} />}</button>}
+          {frame?.canDock && <button type="button" onClick={frame.toggleDock} aria-pressed={frame.docked} aria-label="הצמדה לצד הדף" title={frame.docked ? 'ביטול ההצמדה' : 'הצמדה לצד הדף'}><PanelLeft size={19} /></button>}
           <div className="zoki-menu">
             <button type="button" className="zoki-menu-button" aria-haspopup="menu" aria-expanded={menuOpen} aria-label="עוד אפשרויות" title="עוד אפשרויות" onClick={() => setMenuOpen(open => !open)}><MoreHorizontal size={20} /></button>
             {menuOpen && <ul className="zoki-menu-list" role="menu" onClick={() => setMenuOpen(false)}>
-              {isZokiAgentConfigured && <li role="none"><button role="menuitem" type="button" onClick={() => setPersonalOpen(true)}>הזיכרון שלי</button></li>}
-              {canManage && <li role="none"><button role="menuitem" type="button" onClick={() => setBrainOpen(true)}><Settings2 size={15} /> הגדרות העוזר</button></li>}
+              {isZokiAgentConfigured && <li role="none"><button role="menuitem" type="button" onClick={() => { setBrainOpen(false); setPersonalOpen(true); }}>{canManage ? 'הגדרות וסנכרון' : 'הזיכרון שלי'}</button></li>}
+              {canManage && <li role="none"><button role="menuitem" type="button" onClick={() => { setPersonalOpen(false); setBrainOpen(true); }}><Settings2 size={15} /> הוראות וידע לצוות</button></li>}
+              {frame?.mode === 'float' && <li role="none"><button role="menuitem" type="button" onClick={frame.toggleSize}>{frame.large ? 'חלון רגיל' : 'חלון גדול'}</button></li>}
+              {frame?.mode === 'float' && <li role="none"><button role="menuitem" type="button" onClick={frame.changeSide}>{frame.side === 'left' ? 'העברה לצד ימין' : 'העברה לצד שמאל'}</button></li>}
               {messages.length > 0 && <li role="none"><button role="menuitem" type="button" onClick={() => startNewConversation()}>שיחה חדשה</button></li>}
               {messages.length > 0 && <li role="none"><button role="menuitem" type="button" className="is-danger" onClick={() => finishConversation()}><CircleStop size={15} /> סיום ומחיקת השיחה</button></li>}
             </ul>}
           </div>
-          {embedded && <button type="button" className="zoki-minimize-button" onClick={onMinimize} aria-label="סגירה">סגירה</button>}
+          {embedded && <button type="button" className="zoki-minimize-button" onClick={onMinimize} aria-label="מזעור זוקי" title="מזעור"><Minus size={20} /></button>}
         </nav>
       </header>
 
-      <section className="zoki-chat" aria-label="שיחה עם העוזר">
+      <section className="zoki-chat" aria-label="שיחה עם העוזר" inert={embedded && panelOpen}>
         {showHistoryJump && <button type="button" className="zoki-history-jump" onClick={scrollToLatestMessage}><ArrowDown size={14} /> להודעה האחרונה</button>}
         <div ref={messagesRef} className="zoki-messages" aria-live="polite" onScroll={event => { const element = event.currentTarget; setShowHistoryJump(element.scrollHeight - element.scrollTop - element.clientHeight > 100); }}>
           {messages.length > 0 && <div className="zoki-messages-spacer" aria-hidden="true" />}
@@ -1302,20 +1351,8 @@ function ScopedZokiPage({ embedded = false, onMinimize = () => undefined }) {
         </div>
         <form className="zoki-composer" onSubmit={event => { event.preventDefault(); submitQuestion(); }}><textarea id="zoki-question" aria-label="כתיבה לעוזר" value={question} onChange={event => setQuestion(event.target.value)} maxLength={2000} rows={2} placeholder="כתבו כאן…" onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submitQuestion(); } }} /><button type="submit" disabled={loading || question.trim().length < 2} aria-label="שליחה"><Send size={19} /></button></form>
       </section>
+      {embedded && panels}
     </div>
-
-    {personalOpen && <ZokiPersonalSettings key={schoolId} schoolId={schoolId} manager={canManage} onClose={() => setPersonalOpen(false)} />}
-    {brainOpen && <div className="zoki-brain-overlay" onClick={() => setBrainOpen(false)}><aside className="zoki-brain-panel" role="dialog" aria-modal="true" aria-labelledby="zoki-brain-title" onClick={event => event.stopPropagation()}>
-      <header><div><span><Settings2 size={15} /> הגדרות מנהל</span><h2 id="zoki-brain-title">הוראות וידע לצוות</h2><p>כאן מגדירים בקצרה מה העוזר צריך לדעת ואיך לפעול.</p></div><button type="button" onClick={() => setBrainOpen(false)} aria-label="סגירה"><X size={20} /></button></header>
-      <div className="zoki-brain-body"><label>הנחיות כלליות<textarea rows={4} maxLength={8000} value={brainDraft.instructions} onChange={event => setBrainDraft(previous => ({ ...previous, instructions: event.target.value }))} placeholder="לדוגמה: בשאלות על טיולים יש להפנות תחילה לנוהל הבטיחות…" /></label>
-        <div className="zoki-knowledge-head"><div><h3>נהלים, כללים ומידע</h3><span>{brainDraft.entries.length} פריטים</span></div><button type="button" className="btn btn-secondary btn-sm" onClick={() => setBrainDraft(previous => ({ ...previous, entries: [...previous.entries, { ...EMPTY_ENTRY, id: `knowledge_${Date.now()}` }] }))}><Plus size={14} /> הוספת פריט</button></div>
-        {brainDraft.entries.length === 0 && <div className="zoki-no-knowledge">עדיין לא הוזן ידע בית־ספרי.</div>}
-        {brainDraft.entries.map((entry, index) => <article className="zoki-knowledge-card" key={entry.id || index}><label>כותרת<input value={entry.title} maxLength={160} onChange={event => updateEntry(index, 'title', event.target.value)} placeholder="שם הנוהל או הכלל" /></label><label>תוכן<textarea rows={4} value={entry.body} maxLength={6000} onChange={event => updateEntry(index, 'body', event.target.value)} placeholder="המידע שהעוזר צריך לדעת…" /></label><details className="zoki-knowledge-advanced"><summary>אפשרויות מתקדמות</summary><footer><label>קטגוריה<input value={entry.category} maxLength={80} onChange={event => updateEntry(index, 'category', event.target.value)} /></label><label>מצב<select value={entry.status} onChange={event => updateEntry(index, 'status', event.target.value)}><option value="published">מפורסם</option><option value="draft">טיוטה</option></select></label><label>קהל<select value={entry.audience?.type || 'school'} onChange={event => updateEntry(index, 'audience', { type: event.target.value, roleIds: [], userIds: [] })}><option value="school">כל צוות בית הספר</option><option value="roles">תפקידים מסוימים</option><option value="users">משתמשים מסוימים</option></select></label><label>בתוקף עד<input type="date" value={entry.validUntil || ''} onChange={event => updateEntry(index, 'validUntil', event.target.value)} /></label></footer>
-          {entry.audience?.type === 'roles' && <fieldset className="zoki-audience-picker"><legend>אילו תפקידים יוכלו לקבל את המידע?</legend>{audienceLoading ? <span>טוען תפקידים…</span> : audienceRoles.length > 0 ? <div>{audienceRoles.map(role => <label key={role.id}><input type="checkbox" checked={(entry.audience.roleIds || []).includes(role.id)} onChange={() => toggleAudienceEntry(index, 'roleIds', role.id)} /> {displayName(role, 'תפקיד')}</label>)}</div> : <span>לא נמצאו תפקידים מוגדרים.</span>}</fieldset>}
-          {entry.audience?.type === 'users' && <fieldset className="zoki-audience-picker"><legend>אילו אנשי צוות יוכלו לקבל את המידע?</legend>{audienceLoading ? <span>טוען אנשי צוות…</span> : audienceStaff.length > 0 ? <div>{audienceStaff.map(staff => <label key={staff.id}><input type="checkbox" checked={(entry.audience.userIds || []).includes(staff.id)} onChange={() => toggleAudienceEntry(index, 'userIds', staff.id)} /> {displayName(staff, 'איש צוות')}</label>)}</div> : <span>לא נמצאו אנשי צוות פעילים.</span>}</fieldset>}</details><button type="button" className="zoki-delete-entry" onClick={() => setBrainDraft(previous => ({ ...previous, entries: previous.entries.filter((_, itemIndex) => itemIndex !== index) }))}><Trash2 size={15} /> מחיקת הפריט</button>
-        </article>)}
-      </div>
-      <footer className="zoki-brain-actions">{brainMessage && <span>{brainMessage}</span>}<button type="button" className="btn btn-secondary" onClick={() => { setBrainDraft(brain); setBrainOpen(false); }}>ביטול</button><button type="button" className="btn btn-primary" disabled={savingBrain} onClick={persistBrain}><Save size={16} /> {savingBrain ? 'שומר…' : 'שמירת ההגדרות'}</button></footer>
-    </aside></div>}
+    {!embedded && panels}
   </div>;
 }

@@ -1,7 +1,7 @@
 # Drive sync and staff questions
 
 Two-way sync between the app and the school's Google Sheets, run by the Worker (`worker/src/driveSync/`).
-**Off until the principal connects a file in Zoki's settings ("מה זוקי זוכר עליי" → "סנכרון עם הדרייב").**
+**Off until the principal connects a file in Zoki's settings (⋯ → "הגדרות וסנכרון" → "סנכרון עם הדרייב").**
 
 ## Turn it on (once)
 1. Enable the Google Sheets API in the app's Google Cloud project.

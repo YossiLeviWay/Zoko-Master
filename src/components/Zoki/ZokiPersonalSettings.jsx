@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { zokiRequest } from '../../services/zokiAgentService.js';
 import ZokiActivitySettings from './ZokiActivitySettings.jsx';
+import ZokiPanel from './ZokiPanel.jsx';
 import DriveSyncSettings from './DriveSyncSettings.jsx';
 import { clearPersonalBrain, isZokiClaudeConfigured, readPersonalBrain } from '../../services/zokiClaudeService.js';
 
-export default function ZokiPersonalSettings({ schoolId, manager = false, onClose }) {
+export default function ZokiPersonalSettings({ schoolId, manager = false, embedded = false, onClose }) {
   const [profile, setProfile] = useState(null);
   const [limit, setLimit] = useState(4);
   const [preference, setPreference] = useState('');
@@ -53,15 +54,14 @@ export default function ZokiPersonalSettings({ schoolId, manager = false, onClos
     catch { setMessage('לא ניתן לטעון עוד זיכרונות.'); }
     finally { setBusy(false); }
   }
-  return <div className="zoki-brain-overlay"><aside className="zoki-brain-panel" role="dialog" aria-modal="true" aria-label="הזיכרון האישי של זוקי">
-    <header><h2>מה זוקי זוכר עליי</h2><button type="button" onClick={onClose}>סגירה</button></header>
-    <div className="zoki-brain-body">
-      {manager && <ZokiActivitySettings schoolId={schoolId} />}
-      {manager && isZokiClaudeConfigured() && <DriveSyncSettings schoolId={schoolId} />}
-      {manager && <section><h3>הגדרות שימוש למוסד</h3><label>שאלות למורה בדקה בממשק<input type="number" min="1" max="20" value={limit} onChange={event => setLimit(event.target.value)} /></label><button disabled={busy || !profile} onClick={saveLimit}>שמירת המגבלה</button><p>{import.meta.env.VITE_ZOKI_PROVIDER === 'worker' ? 'זו מגבלת שימוש בממשק בלבד. מכסת Claude היומית נאכפת בשירות של זוקי, לא במסוף Google Cloud.' : 'זו מגבלת שימוש בממשק, ולא תקרת תקציב מחייבת. ההגבלה הנאכפת בשירות של Google אחידה לכל המשתמשים ומוגדרת במסוף Google Cloud.'}</p></section>}
-      {profile && <>
+  return <ZokiPanel title={manager ? 'הגדרות זוקי' : 'מה זוקי זוכר עליי'} embedded={embedded} onClose={onClose}>
+    <div className="zoki-brain-body zoki-settings">
+      {manager && isZokiClaudeConfigured() && <details className="zoki-group"><summary>סנכרון עם הדרייב</summary><DriveSyncSettings schoolId={schoolId} /></details>}
+      {manager && <details className="zoki-group"><summary>כמה זוקי יוזם</summary><ZokiActivitySettings schoolId={schoolId} /></details>}
+      {manager && <details className="zoki-group"><summary>הגדרות שימוש למוסד</summary><section><label>שאלות למורה בדקה בממשק<input type="number" min="1" max="20" value={limit} onChange={event => setLimit(event.target.value)} /></label><button type="button" className="btn btn-secondary" disabled={busy || !profile} onClick={saveLimit}>שמירת המגבלה</button><p>{import.meta.env.VITE_ZOKI_PROVIDER === 'worker' ? 'זו מגבלת שימוש בממשק בלבד. מכסת Claude היומית נאכפת בשירות של זוקי, לא במסוף Google Cloud.' : 'זו מגבלת שימוש בממשק, ולא תקרת תקציב מחייבת. ההגבלה הנאכפת בשירות של Google אחידה לכל המשתמשים ומוגדרת במסוף Google Cloud.'}</p></section></details>}
+      {profile && <details className="zoki-group" open={!manager}><summary>מה זוקי זוכר עליי</summary><section>
         <label><input type="checkbox" checked={profile.learningEnabled} disabled={busy} onChange={event => change({ operation: 'learning', enabled: event.target.checked })} /> זוקי לומד ושומר זיכרון אוטומטית</label>
-        <label>העדפות אישיות בכל המוסדות<textarea maxLength={600} value={preference} onChange={event => setPreference(event.target.value)} /></label><button disabled={busy} onClick={() => change({ operation: 'preferences', content: preference })}>שמירת העדפות</button>
+        <label>העדפות אישיות בכל המוסדות<textarea maxLength={600} value={preference} onChange={event => setPreference(event.target.value)} /></label><button type="button" className="btn btn-secondary" disabled={busy} onClick={() => change({ operation: 'preferences', content: preference })}>שמירת העדפות</button>
         {brain && !brain.empty && <ul>{[...brain.profile.preferences, ...brain.profile.facts, ...brain.profile.focus.map(item => item.text)].map((item, index) => <li key={`${index}:${item}`}>{item}</li>)}</ul>}
         {brain && <section className="zoki-personal-brain">
           <h3>המוח האישי שלי</h3>
@@ -75,18 +75,18 @@ export default function ZokiPersonalSettings({ schoolId, manager = false, onClos
             {brain.profile.mood && <><dt>איך נשמעת בשיחות האחרונות</dt><dd>{brain.profile.mood.tone}{brain.profile.mood.note ? ` · ${brain.profile.mood.note}` : ''} <small>(נמחק מעצמו אחרי שבוע)</small></dd></>}
           </dl>}
           {brain.snapshot && <details><summary>תמונת המצב שזוקי רואה עכשיו</summary><pre>{brain.snapshot}</pre></details>}
-          {!brain.empty && <button disabled={busy} onClick={forgetBrain}>מחיקת המוח האישי</button>}
+          {!brain.empty && <button type="button" className="btn btn-secondary" disabled={busy} onClick={forgetBrain}>מחיקת המוח האישי</button>}
         </section>}
         <h3>זיכרונות מהמוסד הנוכחי</h3>
         <p>מידע מוסדי נשאר בהקשר המוסד. זיכרונות מוצגים רק כל עוד יש לך הרשאה למקורות שלהם.</p>
-        {profile.memories.map(memory => <article key={`${memory.id}:${memory.updatedAt}`} className="zoki-knowledge-card"><textarea aria-label="תוכן הזיכרון" maxLength={600} defaultValue={memory.content} id={`memory-${memory.id}`} /><small>{memory.type} · {new Date(memory.updatedAt).toLocaleDateString('he-IL')}</small><button disabled={busy} onClick={() => change({ operation: 'edit', id: memory.id, content: document.getElementById(`memory-${memory.id}`).value })}>שמירה</button><button disabled={busy} onClick={() => change({ operation: 'delete', id: memory.id })}>מחיקה</button></article>)}
-        {profile.nextOffset !== null && <button disabled={busy} onClick={more}>עוד זיכרונות</button>}
-        <button disabled={busy} onClick={() => { if (window.confirm('למחוק את כל הזיכרונות מהמוסד הנוכחי?')) change({ operation: 'clear' }); }}>מחיקת זיכרונות המוסד</button>
-      </>}
+        {profile.memories.map(memory => <article key={`${memory.id}:${memory.updatedAt}`} className="zoki-knowledge-card"><textarea aria-label="תוכן הזיכרון" maxLength={600} defaultValue={memory.content} id={`memory-${memory.id}`} /><small>{memory.type} · {new Date(memory.updatedAt).toLocaleDateString('he-IL')}</small><button type="button" className="btn btn-secondary" disabled={busy} onClick={() => change({ operation: 'edit', id: memory.id, content: document.getElementById(`memory-${memory.id}`).value })}>שמירה</button><button type="button" className="btn btn-secondary" disabled={busy} onClick={() => change({ operation: 'delete', id: memory.id })}>מחיקה</button></article>)}
+        {profile.nextOffset !== null && <button type="button" className="btn btn-secondary" disabled={busy} onClick={more}>עוד זיכרונות</button>}
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { if (window.confirm('למחוק את כל הזיכרונות מהמוסד הנוכחי?')) change({ operation: 'clear' }); }}>מחיקת זיכרונות המוסד</button>
+      </section></details>}
       <p>{import.meta.env.VITE_ZOKI_PROVIDER === 'worker'
         ? 'התשובות נכתבות על ידי זוקי. כש־Claude זמין הוא עונה, ואם אינו זמין עונה המודל של בית הספר. אין להזין שמות תלמידים, מספרי זהות או מידע רפואי.'
         : 'השיחה נעזרת ב‑Gemini. בשירות החינמי Google עשויה להשתמש בתוכן לשיפור מוצריה.'}</p>
       <p role="status">{message || (!profile ? 'טוען…' : '')}</p>
     </div>
-  </aside></div>;
+  </ZokiPanel>;
 }

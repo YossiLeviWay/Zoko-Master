@@ -95,8 +95,9 @@
   .app-layout .gantt-controls .search-bar { flex: 1 1 100%; }
   .app-layout .gantt-controls-actions { flex-wrap: wrap; width: 100%; }
 
-  /* ---- Assistant window: full screen, safe areas respected, composer never hidden by the keyboard. ---- */
-  html .zoki-window { inset: 0; height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
+  /* ---- Assistant window: a sheet over the lower part of the page (Zoki.css). A dialog or the menu goes first. ---- */
+  body:has(.modal-overlay) .zoki-window,
+  body:has(.sidebar-overlay) .zoki-window { display: none; }
   html .zoki-message { overflow-wrap: anywhere; }
   html .zoki-message pre, html .zoki-message code { white-space: pre-wrap; word-break: break-word; }
 }
