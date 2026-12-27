@@ -237,3 +237,21 @@
 .attendance-home-card span { display: grid; gap: .15rem; min-width: 0; }
 .attendance-home-card strong { font-size: .98rem; overflow-wrap: anywhere; }
 .attendance-home-card small { color: var(--color-text-muted); font-size: .74rem; direction: ltr; text-align: end; }
+
+/* The sheet fills the page: shorter rows, a one-line marking bar, and readable text sizes. */
+.attendance-toolbar { padding: .4rem .75rem; }
+.attendance-toolbar > div:first-child span, .attendance-search, .attendance-save-state { font-size: .82rem; color: #46535f; }
+.attendance-view-switch { margin: .4rem .75rem; }
+.attendance-grid { font-size: .84rem; }
+.attendance-grid th, .attendance-grid td { height: 38px; border-color: #cfd8e1; }
+.attendance-grid thead th { height: 50px; background: #eef2f6; color: var(--color-text); }
+.attendance-grid thead th > span { font-size: .75rem; color: #46535f; }
+.attendance-grid td > button { background: color-mix(in srgb, var(--status-color, transparent) 22%, #fff); }
+.attendance-grid td > button > span { color: color-mix(in srgb, var(--status-color, #33414f) 60%, #111); }
+.attendance-student-column small, .attendance-summary-column small { font-size: .72rem; color: #52606d; }
+.attendance-summary-column strong, .attendance-summary-column span { display: inline; }
+.attendance-summary-column span { margin-inline-start: .35rem; }
+.attendance-pagination { padding: .15rem; font-size: .8rem; color: #46535f; }
+.attendance-quickbar { gap: .3rem; margin-top: 0; padding-block: .4rem; border-radius: 0; border-width: 1px 0 0; box-shadow: none; }
+.attendance-quickbar button { min-height: 34px; padding: 0 .6rem; border-width: 1.5px; font-size: .84rem; }
+.attendance-quickbar small { color: #46535f; }

@@ -120,3 +120,31 @@ test('a list of topics keeps one proposal per topic, and people to inform are re
   assert.ok(card.lines.some(line => line.includes('כל הפרטים')));
   releaseActionWrite('s', 'me', card.requestId);
 });
+
+test('a task is found by its name; a finished one with the same title does not hide the open one', async () => {
+  const tasks = [
+    { id: 'old', label: 'טיול פתיחת שנה', data: { status: 'done', dueDate: '2025-09-10' } },
+    { id: 'now', label: 'טיול פתיחת שנה', data: { status: 'todo', dueDate: '2026-09-10' } },
+  ];
+  const proposal = { tool: 'delete_task', input: { taskTitle: 'טיול פתיחת שנה' } };
+  const one = await resolveZokiProposal(proposal, { schoolId: 's1' }, { ...loaders, tasks: async () => tasks });
+  assert.equal(one.proposal.input.taskId, 'now');
+
+  const twice = [...tasks, { id: 'next', label: 'טיול פתיחת שנה', data: { status: 'todo', dueDate: '2027-09-10' } }];
+  const many = await resolveZokiProposal(proposal, { schoolId: 's1' }, { ...loaders, tasks: async () => twice });
+  assert.match(many.error, /10\.9\.2026/u);
+  const dated = await resolveZokiProposal({ tool: 'delete_task', input: { taskTitle: 'טיול פתיחת שנה 10.9.2026' } }, { schoolId: 's1' }, { ...loaders, tasks: async () => twice });
+  assert.equal(dated.proposal.input.taskId, 'now');
+});
+
+test('editing a task changes only the field that was asked for', async () => {
+  let saved;
+  const outcome = await runZokiAction({ tool: 'update_task_fields', allowed: true, write: true, fields: { taskId: 't1', dueDate: '2027-01-10' }, requestId: 'r1' },
+    { schoolId: 's1', actor: { uid: 'u1' }, manager: true },
+    { getTask: async () => ({ id: 't1', title: 'טיול', dueDate: '2026-09-10', assigneeIds: ['u2'], _source: 'organization', _storageMode: 'legacy' }),
+      patchTaskFields: async input => { saved = input; } });
+  assert.equal(outcome.saved, true);
+  assert.deepEqual(saved.fields, { taskId: 't1', dueDate: '2027-01-10' });
+  assert.equal(saved.task._storageMode, 'legacy');
+  assert.equal(outcome.undo.fields.dueDate, '2026-09-10');
+});

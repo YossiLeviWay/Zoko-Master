@@ -1,0 +1,6 @@
+.drive-sync-status { display: flex; align-items: center; gap: .5rem; margin: 0; padding: .4rem .8rem; border: 1px solid #e3b566; border-radius: 10px; background: #fff7e6; color: #4d3200; font-size: .86rem; }
+.drive-sync-status.is-live { border-color: #9fd0b4; background: #eefaf3; color: #0f4a2b; }
+.drive-sync-status a { color: inherit; font-weight: 700; }
+.drive-sync-status svg { flex-shrink: 0; }
+.gantt-page > .drive-sync-status { margin: .6rem 1rem 0; }
+.attendance-editor > .drive-sync-status { margin: .5rem .75rem 0; }

@@ -1058,3 +1058,61 @@
   .gantt-controls-actions.is-open { display: flex; flex-wrap: wrap; }
   .gantt-event, .gantt-milestone-tag { white-space: normal; text-overflow: clip; height: auto; }
 }
+
+/* A clear overview: each category has its own row title and hue, titles wrap, and more weeks fit on the screen. */
+.gantt-controls { margin: .6rem 1rem 0; padding: .5rem .75rem; border-top-width: 1px; border-top-color: var(--color-border); }
+.gantt-controls .gantt-select, .gantt-controls .gantt-yearly-btn, .gantt-controls .gantt-today-btn { min-height: 40px; padding-block: .3rem; color: var(--color-text); }
+.gantt-controls .gantt-select { min-width: 96px; }
+.gantt-controls .gantt-today-btn { color: var(--color-primary-text); }
+.gantt-controls .gantt-yearly-btn.is-on { border-color: var(--color-primary); color: var(--color-primary-text); }
+.gantt-controls .search-bar { min-height: 40px; box-sizing: border-box; border-color: var(--color-border-strong); }
+.gantt-view-menu { position: relative; }
+.gantt-view-panel { position: absolute; inset-inline-end: 0; top: calc(100% + 6px); z-index: 30; display: grid; gap: 2px; width: 240px; padding: .5rem; border: 1px solid var(--color-border-strong); border-radius: 14px; background: #fff; box-shadow: 0 12px 32px rgb(16 24 40 / 18%); }
+.gantt-view-panel > * { box-sizing: border-box; width: 100%; padding: .55rem .65rem; border: 0; border-radius: 9px; background: none; color: var(--color-text); font: inherit; font-size: .9rem; text-align: start; }
+.gantt-view-panel > button, .gantt-view-check { cursor: pointer; }
+.gantt-view-panel > button:hover, .gantt-view-check:hover { background: #eef2f6; }
+.gantt-view-panel label { display: grid; gap: .35rem; }
+.gantt-view-panel .gantt-view-check { display: flex; align-items: center; gap: .55rem; }
+.gantt-view-panel select { min-height: 40px; padding: 0 .5rem; border: 1px solid var(--color-border-strong); border-radius: 9px; background: #fff; color: inherit; font: inherit; }
+.calendar-workspace { margin: .6rem 1rem 1rem; }
+.gantt-table th { padding: .45rem .4rem; font-size: .88rem; background: #e9eef4; color: var(--color-text); }
+.gantt-table th, .gantt-table td { border-color: #d5dde6; }
+.gantt-category-col { width: 92px; min-width: 92px; }
+.gantt-table .gantt-row-cat { position: static; z-index: auto; padding: .35rem .45rem; background: #f6f8fa; color: #33414f; font-size: .78rem; font-weight: 600; text-align: start; overflow-wrap: anywhere; line-height: 1.25; }
+.gantt-table .gantt-week-label { vertical-align: middle; background: #e9eef4; padding: .25rem !important; }
+.gantt-table .gantt-week-num { color: var(--color-text); font-size: .78rem; line-height: 1.2; }
+.gantt-table .gantt-week-dates { color: #46535f; font-size: .72rem; line-height: 1.2; }
+.gantt-date-header-cell { background: #f1f4f7; padding: .2rem .3rem !important; }
+.gantt-date-header-num { display: inline; font-size: .98rem; }
+.gantt-date-header-full { display: inline; margin-inline-start: .35rem; font-size: .72rem; color: #46535f; }
+.gantt-holiday-tag { font-size: .74rem; font-weight: 600; background: #fdf0cf; color: #6b4708; white-space: normal; line-height: 1.25; }
+.gantt-task-tag, .gantt-milestone-tag { padding: 2px 6px; font-size: .74rem; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; text-align: start; }
+.gantt-cell { min-height: 0; padding: 3px !important; }
+.gantt-cell--dim { opacity: 1; background: #f3f5f7; }
+.gantt-cell--dim .gantt-event, .gantt-cell--dim .gantt-date-header-num { opacity: .72; }
+.gantt-cell--holiday, .gantt-cell--holiday:hover { background: #fdf9ee; }
+.gantt-event, .gantt-event:hover {
+  display: flex; align-items: flex-start; flex-wrap: wrap; gap: 0 .3rem;
+  margin-bottom: 3px; padding: 3px 7px;
+  border: 1px solid color-mix(in srgb, var(--event-color) 45%, #fff);
+  border-inline-start: 4px solid var(--event-color);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--event-color) 14%, #fff);
+  color: #17212b; font-size: .82rem; font-weight: 600; line-height: 1.3; white-space: normal;
+}
+.gantt-event:hover { background: color-mix(in srgb, var(--event-color) 24%, #fff); }
+.gantt-event:last-of-type { margin-bottom: 0; }
+.gantt-event-title { flex: 1 1 0; min-width: 0; overflow-wrap: break-word; }
+.gantt-event--tentative { border-style: dashed; border-inline-start-style: solid; }
+.gantt-event--dim { opacity: .3; }
+.color-swatch--category { width: auto; padding: 0 .7rem; border: 1px solid var(--color-border-strong); border-radius: 999px; background: #fff; color: var(--color-text); font: inherit; font-size: .82rem; }
+@media (max-width: 768px) {
+  .gantt-controls-actions { display: flex; flex-wrap: wrap; }
+  .gantt-view-panel { inset-inline: auto; left: 0; }
+}
+.gantt-controls .search-bar { height: 40px; min-height: 40px; padding: 0 .7rem; }
+.gantt-controls .search-bar input { min-height: 0; height: 100%; padding: 0; border: 0; box-shadow: none; }
+.gantt-row--empty .gantt-row-cat { padding-block: 1px; color: #52606d; font-weight: 500; }
+.gantt-date-header-cell .gantt-task-tag, .gantt-date-header-cell .gantt-holiday-tag { margin-bottom: 2px; }
+/* On a phone the day list replaces the table. */
+@media (max-width: 768px) { .calendar-workspace > .gantt-table-wrap { display: none; } .calendar-workspace > .gantt-mobile-agenda { flex: 1; padding: .25rem 0 5rem; } .gantt-mobile-agenda p { padding: .5rem .75rem; margin-bottom: .35rem; border: 1px solid #d5dde6; border-inline-start: 4px solid #2f6fb3; border-radius: 8px; background: #fff; line-height: 1.35; } }

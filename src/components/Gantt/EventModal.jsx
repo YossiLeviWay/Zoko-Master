@@ -1,3 +1,4 @@
+import { chosenEventColor } from '../../utils/calendarInteractions';
 import { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { db } from '../../firebase';
@@ -53,7 +54,7 @@ export default function EventModal({
     time: event?.time || '',
     category: event?.category || category || categories[0],
     certainty: event?.certainty === 'tentative' ? 'tentative' : 'confirmed',
-    color: event?.color || colors[0],
+    color: chosenEventColor(event?.color),
     date: event?.date || (date ? dateKey(date) : '')
   });
 
@@ -171,12 +172,14 @@ export default function EventModal({
             <div className="color-picker">
               {colors.map(c => (
                 <button
-                  key={c}
+                  key={c || 'category'}
                   type="button"
-                  className={`color-swatch ${form.color === c ? 'active' : ''}`}
-                  style={{ background: c }}
+                  className={`color-swatch ${c ? '' : 'color-swatch--category'} ${form.color === c ? 'active' : ''}`}
+                  style={c ? { background: c } : undefined}
+                  aria-label={c ? `צבע ${c}` : 'לפי הקטגוריה'}
+                  aria-pressed={form.color === c}
                   onClick={() => setForm(prev => ({ ...prev, color: c }))}
-                />
+                >{c ? '' : 'לפי הקטגוריה'}</button>
               ))}
             </div>
           </div>

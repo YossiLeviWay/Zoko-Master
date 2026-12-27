@@ -30,7 +30,7 @@ async function defaultDeps() {
   const { saveAttendanceCell } = attendance;
   const { createClass, updateClass } = classes;
   const { schoolCollection, schoolDoc } = paths;
-  const { createOrganizationTask, createPersonalTask, updateTask, updateTaskStatus, updateTaskAssignee } = tasks;
+  const { createOrganizationTask, createPersonalTask, patchTaskFields, updateTaskStatus, updateTaskAssignee } = tasks;
   const { addSchoolTeamMembers, createSchoolTeam } = teams;
   return {
     db,
@@ -39,7 +39,7 @@ async function defaultDeps() {
     updateClass,
     createPersonalTask,
     createOrganizationTask,
-    updateTask,
+    patchTaskFields,
     updateTaskStatus,
     updateTaskAssignee,
     createSchoolTeam,
@@ -92,7 +92,7 @@ async function defaultDeps() {
       const snap = await getDoc(doc(db, 'users', userId));
       return snap.exists() ? snap.data() : null;
     },
-    addEvent: (schoolId, fields) => addDoc(collection(db, `events_${schoolId}`), fields).then(saved => { driveSyncChanged(schoolId); return saved; }),
+    addEvent: (schoolId, fields) => addDoc(collection(db, `events_${schoolId}`), { ...fields, schoolId, createdAt: new Date().toISOString() }).then(saved => { driveSyncChanged(schoolId); return saved; }),
     saveQuestion: (schoolId, question) => drive.saveQuestion(schoolId, question),
     stopQuestion: (schoolId, id) => drive.stopQuestion(schoolId, id),
     sendToPrincipal: (schoolId, text) => drive.sendToPrincipal(schoolId, text),
@@ -136,10 +136,13 @@ async function defaultDeps() {
       return snap.exists() ? snap.data() : null;
     },
     getTask: async (schoolId, taskId, uid) => {
-      const nested = await getDoc(schoolDoc(db, schoolId, 'tasks', taskId)).catch(() => null);
-      if (nested?.exists()) return { id: nested.id, ...nested.data(), _source: 'organization' };
+      // School tasks live in two places: the new one and the original one. Both are on the tasks screen.
+      for (const mode of ['nested', 'legacy']) {
+        const saved = await getDoc(schoolDoc(db, schoolId, 'tasks', taskId, mode)).catch(() => null);
+        if (saved?.exists()) return tasks.normalizeOrganizationTask({ ...saved.data(), id: saved.id }, mode);
+      }
       const personal = uid ? await getDoc(doc(db, 'users', uid, 'personalTasks', taskId)).catch(() => null) : null;
-      if (personal?.exists() && (!personal.data().schoolId || personal.data().schoolId === schoolId)) return { id: personal.id, ...personal.data(), _source: 'personal' };
+      if (personal?.exists() && (!personal.data().schoolId || personal.data().schoolId === schoolId)) return tasks.normalizePersonalTask({ ...personal.data(), id: personal.id });
       return null;
     },
     overviewData: async ({ schoolId, kind, id }) => {
@@ -150,10 +153,11 @@ async function defaultDeps() {
         read(getDocs(query(collection(db, 'users'), where('schoolIds', 'array-contains', schoolId)))),
       ]).then(lists => [...new Map(lists.flat().map(item => [item.id, item])).values()]);
       if (kind === 'staff') {
-        const [teams, tasks] = await Promise.all([
-          read(getDocs(schoolCollection(db, schoolId, 'teams', 'nested'))),
-          read(getDocs(query(schoolCollection(db, schoolId, 'tasks', 'nested'), where('assigneeIds', 'array-contains', id)))),
-        ]);
+        const both = async (name, ...rules) => {
+          const lists = await Promise.all(['legacy', 'nested'].map(mode => read(getDocs(query(schoolCollection(db, schoolId, name, mode), ...rules)))));
+          return [...new Map(lists.flat().map(item => [item.id, item])).values()].filter(item => item.status !== 'archived');
+        };
+        const [teams, tasks] = await Promise.all([both('teams'), both('tasks', where('assigneeIds', 'array-contains', id))]);
         return { person: staff.find(item => item.id === id) || null, classes, teams, tasks };
       }
       const students = (await read(getDocs(schoolCollection(db, schoolId, 'students')))).filter(item => !item.status || item.status === 'active');
@@ -384,7 +388,7 @@ async function perform(card, context, io) {
   if (card.tool === 'update_task_fields') {
     const task = await io.getTask(schoolId, fields.taskId, actor.uid);
     if (!task) return denied('המשימה לא נמצאה. לא נשמר דבר.');
-    await io.updateTask({ db: io.db, schoolId, uid: actor.uid, task, input: fields });
+    await io.patchTaskFields({ db: io.db, schoolId, uid: actor.uid, task, fields });
     return { saved: true, text: 'המשימה עודכנה.', undo: { ...card, fields: { taskId: fields.taskId, title: task.title, description: task.description, dueDate: task.dueDate }, requestId: `${card.requestId}_undo` } };
   }
   if (card.tool === 'set_task_status') {

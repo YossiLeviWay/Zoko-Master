@@ -184,3 +184,37 @@
   .app-main { padding-bottom: var(--zoki-sheet, 0); }
 }
 @media (prefers-reduced-motion: reduce) { .zoki-window, .zoki-launcher { transition: none !important; } }
+
+/* Zoki's own page: the chat fills the page, and only the messages scroll. */
+.zoki-page { height: 100%; min-height: 0; background: #fff; }
+.zoki-page .zoki-shell { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; max-width: none; margin: 0; padding: 0; }
+.zoki-page .zoki-chat { grid-template-rows: minmax(0, 1fr) auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; background: #fff; }
+.zoki-page { --zoki-side: max(1rem, calc((100% - 900px) / 2)); }
+.zoki-page .zoki-window-header { padding-inline: var(--zoki-side); background: #fff; }
+.zoki-page .zoki-messages { max-height: none; padding: 1.25rem var(--zoki-side); }
+.zoki-page .zoki-composer { padding: .8rem var(--zoki-side) 1rem; }
+.zoki-page .zoki-window-header nav { position: relative; }
+
+/* Contrast: dark text, visible borders, and a send button that is readable before anything is typed. */
+.zoki-window .zoki-messages { background: #fff; }
+.zoki-window-header { border-bottom-color: #d8c9cf; }
+.zoki-window-header strong { white-space: normal; line-height: 1.25; }
+.zoki-window-header nav button { color: #4a333d; }
+.zoki-message > div { background: #f3eaed; border: 1px solid #dccbd2; color: #21151a; }
+.zoki-message--user > div { background: #7a0330; border-color: #7a0330; color: #fff; }
+.zoki-empty, .zoki-empty h2 { color: #21151a; }
+.zoki-empty button { border-color: #b99fa9; background: #fff; color: #21151a; font-weight: 500; }
+.zoki-composer { border-top-color: #d8c9cf; background: #fff; }
+.zoki-composer textarea { border-color: #94808a; color: #21151a; }
+.zoki-composer textarea::placeholder { color: #66545d; opacity: 1; }
+.zoki-composer > button:disabled { opacity: 1; background: #7d6b74; }
+.zoki-inline-action { border-color: #b99fa9; color: #21151a; }
+.zoki-inline-action > small, .zoki-inline-action > div { color: #4a333d; }
+.zoki-rich ul { margin: .3rem 0; padding-inline-start: 1.2rem; }
+.zoki-rich li { margin-block: .2rem; }
+.zoki-page .zoki-brain-panel { background: #fff; }
+.zoki-page .zoki-brain-panel > header { padding-inline: var(--zoki-side); }
+.zoki-page .zoki-brain-body { padding: 1rem var(--zoki-side) 1.5rem; }
+.zoki-brain-body input, .zoki-brain-body textarea, .zoki-brain-body select, .zoki-drive-sync details { border-color: #94808a; }
+.zoki-brain-body section { display: grid; gap: .45rem; padding-block: .9rem; border-bottom: 1px solid #e3d6db; }
+.zoki-brain-body section > button { justify-self: start; }

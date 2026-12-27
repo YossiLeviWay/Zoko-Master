@@ -104,7 +104,7 @@ function ScopedZokiPage({ embedded = false, open = true, onMinimize = () => unde
   const [loading, setLoading] = useState(false);
   const [waitLabel, setWaitLabel] = useState('מחפש…');
   const [brainOpen, setBrainOpen] = useState(false);
-  const [personalOpen, setPersonalOpen] = useState(false);
+  const [personalOpen, setPersonalOpen] = useState(() => !embedded && window.location.hash.includes('settings=sync'));
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
     if (!menuOpen) return undefined;
@@ -563,7 +563,7 @@ function ScopedZokiPage({ embedded = false, open = true, onMinimize = () => unde
       const problems = [];
       let localList = '';
       for (const proposal of proposed) {
-        const resolved = await resolveZokiProposal(proposal, { schoolId, uid: currentUser.uid }).catch(() => ({ error: 'לא הצלחתי לקרוא את הרשומות כדי לזהות את השם. נסו שוב.' }));
+        const resolved = await resolveZokiProposal(proposal, { schoolId, uid: currentUser.uid, students: accessibleStudents }).catch(() => ({ error: 'לא הצלחתי לקרוא את הרשומות כדי לזהות את השם. נסו שוב.' }));
         if (resolved.error) { problems.push(proposed.length > 1 && proposal.input?.title ? `${proposal.input.title}: ${resolved.error}` : resolved.error); continue; }
         const card = labelCard(prepareZokiAction(resolved.proposal, { permissions, manager: canManage, actorId: currentUser.uid }), resolved.labels);
         // A list is read and shown right away, in the browser only. It is kept out of what is sent to the model.
@@ -595,7 +595,7 @@ function ScopedZokiPage({ embedded = false, open = true, onMinimize = () => unde
       }
       if (activeConversation.current !== submittedConversation || conversationGeneration.current !== submittedGeneration) return;
       const stamp = Date.now();
-      const memoryNote = result.memoryStatus === 'saved' ? '\n\nנשמר עדכון בזיכרון האישי. אפשר לערוך או למחוק אותו ב״הזיכרון שלי״.' : result.memoryStatus === 'failed' ? '\n\nעדכון הזיכרון לא נשמר; התשובה זמינה.' : '';
+      const memoryNote = result.memoryStatus === 'saved' ? '\n\nנשמר עדכון בזיכרון האישי. אפשר לערוך או למחוק אותו בתפריט ⋯.' : result.memoryStatus === 'failed' ? '\n\nעדכון הזיכרון לא נשמר; התשובה זמינה.' : '';
       const many = cards.length > 1;
       const lead = localList || (problems.length && !cards.length ? problems.join('\n') : [many ? `הכנתי ${cards.length} כרטיסים, אחד לכל נושא. אפשר לאשר כל אחד בנפרד או את כולם יחד.` : result.answer, ...problems].filter(Boolean).join('\n'));
       const batchIds = many ? cards.map((_, index) => `zoki_${stamp}_${index}`) : [];
@@ -1262,8 +1262,8 @@ function ScopedZokiPage({ embedded = false, open = true, onMinimize = () => unde
     }
   }
 
-  return <div className={embedded ? 'zoki-floating-layer' : 'page zoki-page'} hidden={embedded && !open}>
-    <div className={embedded ? `zoki-window${floating.dragging ? ' is-dragging' : ''}` : 'page-content zoki-shell'} style={embedded ? floating.style : undefined} {...(embedded ? { role: 'region', 'aria-label': 'זוקי, העוזר של בית הספר', onKeyDown: windowKeys } : {})}>
+  return <div className={embedded ? 'zoki-floating-layer' : 'zoki-page'} hidden={embedded && !open}>
+    <div className={embedded ? `zoki-window${floating.dragging ? ' is-dragging' : ''}` : 'zoki-shell'} style={embedded ? floating.style : undefined} {...(embedded ? { role: 'region', 'aria-label': 'זוקי, העוזר של בית הספר', onKeyDown: windowKeys } : {})}>
       {embedded && !floating.phone && RESIZE_EDGES.map(edge => <span key={edge} aria-hidden="true" className={`zoki-resize zoki-resize--${edge}`} onPointerDown={floating.resize(edge)} />)}
       <header className="zoki-window-header" onPointerDown={embedded ? floating.drag : undefined}>
         {embedded && <span className="zoki-grip" aria-hidden="true" />}
@@ -1272,8 +1272,8 @@ function ScopedZokiPage({ embedded = false, open = true, onMinimize = () => unde
           <div className="zoki-menu">
             <button ref={menuButton} type="button" className="zoki-menu-button" aria-haspopup="menu" aria-expanded={menuOpen} aria-label="עוד אפשרויות" title="עוד אפשרויות" onClick={() => setMenuOpen(open => !open)}><MoreHorizontal size={20} /></button>
             {menuOpen && <ul className="zoki-menu-list" role="menu" onClick={() => setMenuOpen(false)}>
-              {isZokiAgentConfigured && <li role="none"><button role="menuitem" type="button" onClick={() => setPersonalOpen(true)}>הזיכרון שלי</button></li>}
-              {canManage && <li role="none"><button role="menuitem" type="button" onClick={() => setBrainOpen(true)}><Settings2 size={15} /> הגדרות העוזר</button></li>}
+              {isZokiAgentConfigured && <li role="none"><button role="menuitem" type="button" onClick={() => setPersonalOpen(true)}>{canManage ? 'סנכרון והגדרות' : 'הזיכרון שלי'}</button></li>}
+              {canManage && <li role="none"><button role="menuitem" type="button" onClick={() => setBrainOpen(true)}><Settings2 size={15} /> הנחיות ומידע לזוקי</button></li>}
               {embedded && !floating.phone && <li role="none"><button role="menuitem" type="button" onClick={floating.switchSide}><ArrowLeftRight size={15} /> מעבר לצד השני</button></li>}
               {messages.length > 0 && <li role="none"><button role="menuitem" type="button" onClick={() => startNewConversation()}>שיחה חדשה</button></li>}
               {messages.length > 0 && <li role="none"><button role="menuitem" type="button" className="is-danger" onClick={() => finishConversation()}><CircleStop size={15} /> סיום ומחיקת השיחה</button></li>}

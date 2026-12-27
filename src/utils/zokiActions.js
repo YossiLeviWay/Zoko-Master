@@ -3,8 +3,8 @@ import { DASHBOARD_WIDGET_TYPES } from './dashboardWidgets.js';
 import { subscribePrivateSession } from './browserPrivacy.js';
 import { V1_TOOLS, guardProposals } from '../../worker/src/zokiActionTools.js';
 
-const DAY = 600000;
-const WRITE_CAP = 10;
+const WINDOW = 600000;
+const WRITE_CAP = 60;
 const windows = new Map();
 subscribePrivateSession(() => windows.clear());
 
@@ -66,7 +66,7 @@ const SPECS = {
     const taskId = id(input.taskId);
     if (!taskId || !['todo', 'in_progress', 'done'].includes(input.status)) return { error: 'סטטוס לא מוכר.' };
     return { value: { taskId, status: input.status } };
-  }, fields => [`סטטוס משימה ${fields.taskId}: ${fields.status}`]),
+  }, fields => [`סטטוס המשימה ${fields.taskId}: ${{ todo: 'לביצוע', in_progress: 'בביצוע', done: 'הושלמה' }[fields.status]}`]),
   set_task_assignee: spec(['tasks.assign'], true, input => {
     const taskId = id(input.taskId);
     const assigneeId = id(input.assigneeId);
@@ -318,7 +318,7 @@ export function proposalFromReply(userText, proposals = [], earlierText = '') {
 export function reserveActionWrite(schoolId, uid, requestId) {
   const key = `${uid}:${schoolId}`;
   const now = Date.now();
-  const recent = (windows.get(key) || []).filter(item => item.at > now - DAY);
+  const recent = (windows.get(key) || []).filter(item => item.at > now - WINDOW);
   if (recent.some(item => item.id === requestId)) return { ok: false, reason: 'duplicate' };
   if (recent.length >= WRITE_CAP) return { ok: false, reason: 'rate' };
   recent.push({ id: requestId, at: now });

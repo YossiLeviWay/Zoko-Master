@@ -54,10 +54,10 @@ export default function ZokiPersonalSettings({ schoolId, manager = false, onClos
     finally { setBusy(false); }
   }
   return <div className="zoki-brain-overlay"><aside className="zoki-brain-panel" role="dialog" aria-label="הזיכרון האישי של זוקי">
-    <header><h2>מה זוקי זוכר עליי</h2><button type="button" autoFocus onClick={onClose} aria-label="סגירת ההגדרות וחזרה לשיחה">חזרה לשיחה</button></header>
+    <header><h2>{manager ? 'סנכרון והגדרות' : 'מה זוקי זוכר עליי'}</h2><button type="button" autoFocus onClick={onClose} aria-label="סגירת ההגדרות וחזרה לשיחה">חזרה לשיחה</button></header>
     <div className="zoki-brain-body">
-      {manager && <ZokiActivitySettings schoolId={schoolId} />}
       {manager && isZokiClaudeConfigured() && <DriveSyncSettings schoolId={schoolId} />}
+      {manager && <ZokiActivitySettings schoolId={schoolId} />}
       {manager && <section><h3>הגדרות שימוש למוסד</h3><label>שאלות למורה בדקה בממשק<input type="number" min="1" max="20" value={limit} onChange={event => setLimit(event.target.value)} /></label><button disabled={busy || !profile} onClick={saveLimit}>שמירת המגבלה</button><p>{import.meta.env.VITE_ZOKI_PROVIDER === 'worker' ? 'זו מגבלת שימוש בממשק בלבד. מכסת Claude היומית נאכפת בשירות של זוקי, לא במסוף Google Cloud.' : 'זו מגבלת שימוש בממשק, ולא תקרת תקציב מחייבת. ההגבלה הנאכפת בשירות של Google אחידה לכל המשתמשים ומוגדרת במסוף Google Cloud.'}</p></section>}
       {profile && <>
         <label><input type="checkbox" checked={profile.learningEnabled} disabled={busy} onChange={event => change({ operation: 'learning', enabled: event.target.checked })} /> זוקי לומד ושומר זיכרון אוטומטית</label>

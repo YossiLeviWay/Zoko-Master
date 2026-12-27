@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { db } from '../../firebase';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { X } from 'lucide-react';
+import { eventColor } from '../../utils/calendarInteractions';
 import './Gantt.css';
 
 const HEBREW_MONTHS = [
@@ -9,7 +10,7 @@ const HEBREW_MONTHS = [
   'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'
 ];
 
-export default function YearlyOverview({ year, schoolId, onClose }) {
+export default function YearlyOverview({ year, schoolId, categories = [], onClose }) {
   const [monthlyEvents, setMonthlyEvents] = useState({});
   const [loading, setLoading] = useState(true);
 
@@ -60,7 +61,7 @@ export default function YearlyOverview({ year, schoolId, onClose }) {
                         <li key={ev.id} className="yearly-event-item">
                           <span
                             className="yearly-event-dot"
-                            style={{ background: ev.color || '#bae6fd' }}
+                            style={{ background: eventColor(ev, categories) }}
                           />
                           <span className="yearly-event-title">{ev.title}</span>
                           {ev.date && (

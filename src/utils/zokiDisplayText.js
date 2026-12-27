@@ -31,11 +31,17 @@ export function zokiInline(text) {
 export function zokiBlocks(text, sources) {
   const clean = zokiDisplayText(text, sources);
   if (!clean) return [];
-  return clean.split(/\n{2,}/u).map(block => {
-    const lines = block.split('\n').map(line => line.trim()).filter(Boolean);
-    if (lines.length && lines.every(line => /^[-*]\s+/u.test(line))) {
-      return { type: 'list', items: lines.map(line => line.replace(/^[-*]\s+/u, '')) };
+  // A list often follows its opening line with no blank line between them, so each run of lines is its own block.
+  return clean.split(/\n{2,}/u).flatMap(block => {
+    const blocks = [];
+    for (const line of block.split('\n').map(item => item.trim()).filter(Boolean)) {
+      const item = line.match(/^[-*•]\s+(.*)$/u);
+      const last = blocks.at(-1);
+      if (item) {
+        if (last?.type === 'list') last.items.push(item[1]); else blocks.push({ type: 'list', items: [item[1]] });
+      } else if (last?.type === 'p') last.text += `\n${line}`;
+      else blocks.push({ type: 'p', text: line });
     }
-    return { type: 'p', text: lines.join('\n') };
+    return blocks;
   });
 }

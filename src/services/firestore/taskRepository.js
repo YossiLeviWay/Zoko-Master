@@ -6,6 +6,7 @@ import {
   deleteDoc,
   doc,
   getDocFromServer,
+  getDocs,
   onSnapshot,
   orderBy,
   limit,
@@ -276,6 +277,32 @@ export function subscribeOrganizationTasks({
   return subscribeToQuerySet(paged(queryEntries), normalizeOrganizationTask, onData, onError);
 }
 
+// One read of every task the person may see, from both places tasks are stored. Someone without
+// school-wide access may not read a whole collection, so their own tasks are asked for instead.
+export async function listVisibleTasks({ db, schoolId, uid, teamIds = [] }) {
+  const read = async (ref, storageMode) => {
+    const normalize = snap => snap.docs.map(item => normalizeOrganizationTask({ ...item.data(), id: item.id }, storageMode));
+    try { return normalize(await getDocs(ref)); } catch { /* not allowed to read them all */ }
+    const parts = await Promise.all([
+      where('assigneeType', '==', 'all_school'),
+      where('assigneeIds', 'array-contains', uid),
+      where('participantIds', 'array-contains', uid),
+      where('createdBy', '==', uid),
+      ...teamIds.map(teamId => where('assigneeTeamId', '==', teamId)),
+    ].map(rule => getDocs(query(ref, rule)).then(normalize).catch(() => [])));
+    return parts.flat();
+  };
+  const [legacy, nested, personal] = await Promise.all([
+    read(collection(db, `tasks_${schoolId}`), 'legacy'),
+    read(schoolCollection(db, schoolId, 'tasks', 'nested'), 'nested'),
+    uid ? getDocs(query(personalTasksCollection(db, uid), where('schoolId', '==', schoolId)))
+      .then(snap => snap.docs.map(item => normalizePersonalTask({ ...item.data(), id: item.id }))).catch(() => []) : [],
+  ]);
+  // The same id in both places is one task; the newer place wins, as on the tasks screen.
+  const byId = new Map([...legacy, ...nested].map(task => [task.id, task]));
+  return [...byId.values(), ...personal].filter(task => task.status !== 'archived');
+}
+
 export function subscribeTaskChatReceipts({ db, uid, onData, onError }) {
   if (!uid) return () => undefined;
   return onSnapshot(collection(db, 'users', uid, 'taskChatReceipts'), snapshot => {
@@ -458,6 +485,19 @@ export async function updateTask({ db, schoolId, uid, task, input }) {
     completedAt: isTaskComplete(input) ? task.completedAt || serverTimestamp() : null,
     updatedAt: serverTimestamp(),
   });
+}
+
+// Changes only the given fields. updateTask saves a whole form, so a partial input there would reset the assignment.
+export async function patchTaskFields({ db, schoolId, uid, task, fields }) {
+  const patch = Object.fromEntries(['title', 'description', 'dueDate', 'priority']
+    .filter(key => fields[key] !== undefined).map(key => [key, fields[key]]));
+  if (task.assignmentVersion === 2 && task._source === 'organization') {
+    return updateTask({ db, schoolId, uid, task, input: { ...task, ...patch } });
+  }
+  const taskRef = task._source === 'personal'
+    ? personalTaskDoc(db, uid, task.id)
+    : organizationTaskDoc(db, schoolId, task);
+  return updateDoc(taskRef, { ...patch, updatedAt: serverTimestamp() });
 }
 
 export async function updateTaskStatus({ db, schoolId, uid, task, status }) {

@@ -7,6 +7,16 @@ export function sortCalendarCategories(rows) {
   return [...rows].sort((a,b) => (a.order ?? 9999) - (b.order ?? 9999) || a.name.localeCompare(b.name, 'he'));
 }
 
+// Calm but clearly different hues. An event takes its category's colour unless someone chose one for it.
+export const EVENT_COLORS = Object.freeze(['#2f6fb3', '#2f8a5f', '#b7791f', '#8a55b0', '#c0533a', '#1f8a94', '#b04a78', '#5d6b7a']);
+// The three swatches offered before; every event was saved with one of them, so they do not count as a choice.
+const OLD_DEFAULTS = new Set(['', '#f4512c', '#94a3b8', '#cbd5e1']);
+export const chosenEventColor = color => (OLD_DEFAULTS.has(String(color || '').toLowerCase()) ? '' : color);
+export function eventColor(event, categories = []) {
+  const index = categories.indexOf(event?.category || 'כללי');
+  return chosenEventColor(event?.color) || EVENT_COLORS[Math.max(0, index) % EVENT_COLORS.length];
+}
+
 // Sunday–Thursday. The grid opens on this week; a saved preference can still replace it
 // before the grid is shown.
 export const SCHOOL_WEEK = Object.freeze([0, 1, 2, 3, 4]);

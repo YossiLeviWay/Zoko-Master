@@ -74,14 +74,28 @@ export function matchClassByWords(classes, staff, name) {
   return { ...result, options: options.slice(0, 6).map(item => [item.label, teacher(item.data?.teacherId)].filter(Boolean).join(' – ')), wanted };
 }
 
+// Tasks often repeat a title from year to year. The open one is meant; if several are open, their dates tell them apart.
+const dueDay = item => String(item.data?.dueDate || '').slice(0, 10).split('-').reverse().map(Number).filter(Boolean).join('.');
+function narrowTasks(records, name, result) {
+  const isOpen = item => !['done', 'completed', 'cancelled'].includes(item.data?.status);
+  const wanted = normalizeName(name);
+  const near = records.filter(item => { const key = normalizeName(item.label); return key && (key.includes(wanted) || wanted.includes(key)); });
+  const same = near.filter(item => normalizeName(item.label) === wanted);
+  const pool = same.length ? same : near;
+  const open = pool.filter(isOpen);
+  if (open.length === 1) return { item: open[0] };
+  const shown = open.length ? open : pool;
+  return shown.length ? { error: 'many', options: shown.slice(0, 6).map(item => [item.label, dueDay(item)].filter(Boolean).join(' – ')) } : result;
+}
+
 function explain(kind, name, result) {
   const what = KIND_LABEL[kind] || 'רשומה';
-  if (result.error === 'many') return `יש כמה התאמות ל„${name}” (${what}): ${result.options.join(', ')}. כתבו את השם המלא ואנסה שוב.`;
+  if (result.error === 'many') return `יש כמה התאמות ל„${name}” (${what}): ${result.options.join(', ')}. כתבו ${['אירוע', 'משימה'].includes(what) ? 'את השם עם התאריך' : 'את השם המלא'} ואנסה שוב.`;
   return `לא מצאתי ${what} בשם „${name}”. בדקו את השם ונסו שוב.`;
 }
 
-async function defaultLoaders(schoolId, uid = '') {
-  const [{ collection, getDocs, query, where }, { db }, paths] = await Promise.all([
+async function defaultLoaders(schoolId, uid = '', known = {}) {
+  const [{ collection, doc, getDoc, getDocs, query, where }, { db }, paths] = await Promise.all([
     import('firebase/firestore'), import('../firebase.js'), import('./firestore/paths.js'),
   ]);
   const { schoolCollection } = paths;
@@ -89,13 +103,20 @@ async function defaultLoaders(schoolId, uid = '') {
   const safe = promise => promise.catch(() => ({ docs: [] }));
   return {
     classes: async () => rows(await getDocs(schoolCollection(db, schoolId, 'classes')), data => data.name).filter(item => item.data.status !== 'archived'),
-    students: async () => rows(await getDocs(schoolCollection(db, schoolId, 'students')), data => data.fullName || [data.firstName, data.lastName].filter(Boolean).join(' ')),
+    // Someone who may not read the whole school still has the pupils already on their screen.
+    students: async () => {
+      const name = data => data.fullName || [data.firstName, data.lastName].filter(Boolean).join(' ');
+      try { return rows(await getDocs(schoolCollection(db, schoolId, 'students')), name); }
+      catch (error) {
+        if (!known.students?.length) throw error;
+        return known.students.map(data => ({ id: data.id, label: name(data), data }));
+      }
+    },
     tasks: async () => {
-      const [nested, personal] = await Promise.all([
-        safe(getDocs(schoolCollection(db, schoolId, 'tasks', 'nested'))),
-        uid ? safe(getDocs(collection(db, 'users', uid, 'personalTasks'))) : { docs: [] },
-      ]);
-      return [...rows(nested, data => data.title), ...rows(personal, data => data.title).filter(item => !item.data.schoolId || item.data.schoolId === schoolId)];
+      const { listVisibleTasks } = await import('./firestore/taskRepository.js');
+      const profile = uid ? await getDoc(doc(db, 'users', uid)).catch(() => null) : null;
+      const tasks = await listVisibleTasks({ db, schoolId, uid, teamIds: profile?.data()?.teamIdsBySchool?.[schoolId] || profile?.data()?.teamIds || [] });
+      return tasks.map(task => ({ id: task.id, label: task.title, data: task }));
     },
     events: async () => rows(await getDocs(collection(db, `events_${schoolId}`)), data => data.title),
     teams: async () => {
@@ -115,9 +136,9 @@ async function defaultLoaders(schoolId, uid = '') {
 }
 
 // Returns { proposal, labels } with ids filled in, or { error } with a sentence the user can act on.
-export async function resolveZokiProposal(proposal, { schoolId, uid = '' }, loaders) {
+export async function resolveZokiProposal(proposal, { schoolId, uid = '', students = [] }, loaders) {
   const input = { ...(proposal?.input || {}) };
-  const load = loaders || await defaultLoaders(schoolId, uid);
+  const load = loaders || await defaultLoaders(schoolId, uid, { students });
   const cache = new Map();
   const list = kind => { if (!cache.has(kind)) cache.set(kind, load[kind]()); return cache.get(kind); };
   const labels = {};
@@ -169,9 +190,15 @@ export async function resolveZokiProposal(proposal, { schoolId, uid = '' }, load
     if (result.error) {
       const byWords = kind === 'classes'
         ? matchClassByWords(records, await list('staff').catch(() => []), name || given)
-        : matchByWords(records, name || given);
+        : matchByWords(records, name || given, item => (kind === 'tasks' ? dueDay(item) : ''));
       if (!byWords.error || (byWords.error === 'many' && result.error !== 'many')) result = byWords;
     }
+    if (kind === 'events' && result.error === 'many') {
+      const wanted = normalizeName(name || given);
+      const same = records.filter(item => normalizeName(item.label).includes(wanted));
+      if (same.length > 1) result = { error: 'many', options: same.sort((a, b) => String(a.data?.date).localeCompare(String(b.data?.date))).slice(0, 6).map(item => [item.label, String(item.data?.date || '').slice(0, 10).split('-').reverse().map(Number).filter(Boolean).join('.')].filter(Boolean).join(' – ')) };
+    }
+    if (kind === 'tasks' && result.error === 'many') result = narrowTasks(records, name || given, result);
     if (result.error) return { error: explain(kind, name || given, result) };
     input[idKey] = result.item.id;
     labels[result.item.id] = result.item.label;

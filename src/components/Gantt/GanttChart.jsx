@@ -18,13 +18,14 @@ import Header from '../Layout/Header';
 import CategoryManager from './CategoryManager';
 import CalendarDialog from './CalendarDialog';
 import EventBank from './EventBank';
-import { calendarDateFields, SCHOOL_WEEK, sortCalendarCategories, DEFAULT_EVENT_TEMPLATES, todayScrollTop, nextVisibleDate } from '../../utils/calendarInteractions';
+import { calendarDateFields, SCHOOL_WEEK, sortCalendarCategories, DEFAULT_EVENT_TEMPLATES, EVENT_COLORS, eventColor, todayScrollTop, nextVisibleDate } from '../../utils/calendarInteractions';
 import EventModal from './EventModal';
 import YearlyOverview from './YearlyOverview';
 import PagePermissionsPanel from '../Shared/PagePermissionsPanel';
+import DriveSyncStatus from '../Shared/DriveSyncStatus';
 import { useContextMenu } from '../Common/ContextMenu';
 import { usePermissions } from '../../hooks/usePermissions';
-import { CalendarDays, ChevronDown, Eye, Plus, Search, Settings } from 'lucide-react';
+import { CalendarDays, ChevronDown, Plus, Search, Settings } from 'lucide-react';
 import { academicYearDisplay, academicYearForDate } from '../../utils/academicYears';
 import { schoolCollection } from '../../services/firestore/paths';
 import { driveSyncChanged } from '../../utils/driveSyncPing.js';
@@ -42,9 +43,7 @@ const HEBREW_MONTHS = [
 
 const DEFAULT_CATEGORIES = ['כללי'];
 
-const PASTEL_COLORS = [
-  '#f4512c', '#94a3b8', '#cbd5e1'
-];
+const EVENT_SWATCHES = ['', ...EVENT_COLORS];
 
 function getWeeksInMonth(year, month) {
   const weeks = [];
@@ -114,6 +113,16 @@ export default function GanttChart() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterCategory, setFilterCategory] = useState('all');
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const viewMenuRef = useRef(null);
+  useEffect(() => {
+    if (!filtersOpen) return undefined;
+    const close = event => {
+      if (event.type === 'keydown' ? event.key === 'Escape' : !viewMenuRef.current?.contains(event.target)) setFiltersOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); };
+  }, [filtersOpen]);
   const [myClassOnly, setMyClassOnly] = useState(false);
   const [myGrades, setMyGrades] = useState([]);
   const [visibleDays, setVisibleDays] = useSessionState(`${cacheKey}:days`, [...SCHOOL_WEEK]);
@@ -372,7 +381,7 @@ export default function GanttChart() {
   function getEventsForCell(date, category) {
     const key = dateKey(date);
     const cellEvents = events
-      .filter(e => e.date === key && e.category === category)
+      .filter(e => String(e.date || '').slice(0, 10) === key && (e.category || 'כללי') === category)
       .filter(isEventVisible);
     if (!searchQuery.trim()) return cellEvents;
     const q = searchQuery.toLowerCase();
@@ -384,9 +393,11 @@ export default function GanttChart() {
   }
 
   // Filter categories based on filter
+  // An event whose category was renamed or removed still gets a row, so nothing disappears from the calendar.
+  const shownCategories = [...new Set([...categories, ...events.map(event => event.category || 'כללי')])];
   const displayCategories = filterCategory === 'all'
-    ? categories
-    : categories.filter(c => c === filterCategory);
+    ? shownCategories
+    : shownCategories.filter(c => c === filterCategory);
 
   function getHolidaysForCell(date) {
     return holidaysByDate[dateKey(date)] || [];
@@ -423,6 +434,7 @@ export default function GanttChart() {
       } else {
         await addDoc(colRef, {
           ...dated,
+          schoolId,
           createdBy: userData?.uid || '',
           createdAt: new Date().toISOString()
         });
@@ -530,13 +542,13 @@ export default function GanttChart() {
   const handleRowResize = useCallback((rowKey, e) => {
     e.preventDefault();
     const startY = e.clientY;
-    const startHeight = rowHeights[rowKey] || 42;
+    const startHeight = rowHeights[rowKey] || 30;
 
     function onMouseMove(ev) {
       const diff = ev.clientY - startY;
       setRowHeights(prev => ({
         ...prev,
-        [rowKey]: Math.max(28, startHeight + diff)
+        [rowKey]: Math.max(24, startHeight + diff)
       }));
     }
 
@@ -576,6 +588,7 @@ export default function GanttChart() {
       {showPermissionsPanel && <PagePermissionsPanel feature="calendar" onClose={() => setShowPermissionsPanel(false)} />}
 
       {actionError && <p className="calendar-action-error" role="alert">{actionError}</p>}
+      <DriveSyncStatus schoolId={schoolId} kind="gantt" />
       <div className="gantt-controls">
         <div className="gantt-nav">
           <div className="gantt-select-wrap">
@@ -614,48 +627,43 @@ export default function GanttChart() {
             {academicYearDisplay(academicYearForDate(new Date(year, month, 1)))}
           </span>
         </div>
-        <button type="button" className="gantt-filters-toggle" onClick={() => setFiltersOpen(value => !value)} aria-expanded={filtersOpen}>סינון</button>
-        <div className={`gantt-controls-actions${filtersOpen ? ' is-open' : ''}`}>
-          <button type="button" className={`gantt-yearly-btn${myClassOnly ? ' is-on' : ''}`} aria-pressed={myClassOnly} onClick={() => setMyClassOnly(value => !value)}>הכיתה שלי</button>
-          <div className="search-bar" style={{ minWidth: 140 }}>
+        <div className="gantt-controls-actions">
+          <div className="search-bar">
             <Search size={14} />
             <input
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               placeholder="חיפוש אירוע..."
-              style={{ fontSize: '0.78rem' }}
+              aria-label="חיפוש אירוע"
             />
             {searchQuery.trim() && (
               <span className="search-count">{searchMatchCount} תוצאות</span>
             )}
           </div>
-          {categories.length > 1 && (
-            <select
-              value={filterCategory}
-              onChange={e => setFilterCategory(e.target.value)}
-              className="gantt-select gantt-filter-select"
-            >
-              <option value="all">כל הקטגוריות</option>
-              {categories.map(cat => (
-                <option key={cat} value={cat}>{cat}</option>
-              ))}
-            </select>
-          )}
-          {holidays.length > 0 && (
-            <div className="gantt-holiday-badge">
-              {holidays.length} חגים/חופשות
-            </div>
-          )}
-          <button className="gantt-yearly-btn" onClick={() => setShowDaySettings(!showDaySettings)} title="בחירת ימים">
-            <Settings size={16} />
-            ימים
-          </button>
-        {canCreateCalendar && <button className="gantt-yearly-btn" aria-expanded={bankOpen} onClick={()=>setBankOpen(!bankOpen)}>{bankOpen?'הסתרת בנק אירועים':'בנק אירועים'}</button>}
-        {permissions.categories_view && <button className="gantt-yearly-btn" onClick={()=>setCategoryOpen(true)}>קטגוריות</button>}
-          <button className="gantt-yearly-btn" onClick={() => setYearlyOpen(true)}>
-            <Eye size={16} />
-            מבט שנתי
-          </button>
+          {canCreateCalendar && <button type="button" className="gantt-yearly-btn" onClick={() => handleCellClick(nextVisibleDate(new Date(), visibleDays), displayCategories[0] || '')}><Plus size={16} /> אירוע חדש</button>}
+          <div className="gantt-view-menu" ref={viewMenuRef}>
+            <button type="button" className={`gantt-yearly-btn${filtersOpen || myClassOnly || filterCategory !== 'all' ? ' is-on' : ''}`} onClick={() => setFiltersOpen(value => !value)} aria-expanded={filtersOpen}>
+              <Settings size={16} /> תצוגה <ChevronDown size={14} />
+            </button>
+            {filtersOpen && (
+              <div className="gantt-view-panel" role="group" aria-label="אפשרויות תצוגה">
+                {categories.length > 1 && (
+                  <label>מה להציג
+                    <select value={filterCategory} onChange={e => setFilterCategory(e.target.value)}>
+                      <option value="all">כל הקטגוריות</option>
+                      {shownCategories.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                    </select>
+                  </label>
+                )}
+                <label className="gantt-view-check"><input type="checkbox" checked={myClassOnly} onChange={() => setMyClassOnly(value => !value)} /> רק הכיתה שלי</label>
+                <button type="button" onClick={() => { setFiltersOpen(false); setYearlyOpen(true); }}>מבט על כל השנה</button>
+                <button type="button" onClick={() => { setFiltersOpen(false); setShowDaySettings(!showDaySettings); }}>בחירת ימים בשבוע</button>
+                {canCreateCalendar && <button type="button" onClick={() => { setFiltersOpen(false); setBankOpen(!bankOpen); }}>{bankOpen ? 'הסתרת בנק אירועים' : 'בנק אירועים מוכנים'}</button>}
+                {permissions.categories_view && <button type="button" onClick={() => { setFiltersOpen(false); setCategoryOpen(true); }}>עריכת קטגוריות</button>}
+                {permissions.holidays_view && <button type="button" onClick={() => navigate('/holidays')}>חופשות וחגים{holidays.length > 0 ? ` (${holidays.length} החודש)` : ''}</button>}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -689,7 +697,7 @@ export default function GanttChart() {
         <table className="gantt-table">
           <thead>
             <tr>
-              <th className="gantt-category-col">שבוע / קטגוריה</th>
+              <th className="gantt-category-col">שבוע</th>
               {visibleDays.map((di, vi) => (
                 <th
                   key={di}
@@ -716,7 +724,7 @@ export default function GanttChart() {
               return [
                 // Date header row for this week
                 <tr key={`dates-${wi}`} className="gantt-week-dates-row">
-                  <td className="gantt-category-cell gantt-week-label" rowSpan={displayCategories.length + 1}>
+                  <td className="gantt-category-cell gantt-week-label">
                     <div className="gantt-week-num">שבוע {wi + 1}</div>
                     <div className="gantt-week-dates">{label}</div>
                   </td>
@@ -761,8 +769,7 @@ export default function GanttChart() {
                             ◆ {item.title}{item.dateType === 'proposed' ? ' (מוצע)' : ''}
                           </button>
                         ))}
-                        <span className="gantt-date-header-num">{date.getDate()}</span>
-                        <span className="gantt-date-header-full">{date.toLocaleDateString('he-IL', { month: '2-digit', year: 'numeric' })}</span>
+                        <span className="gantt-date-header-num">{date.getDate()}.{date.getMonth() + 1}</span>
                       </td>
                     );
                   })}
@@ -770,10 +777,12 @@ export default function GanttChart() {
                 // Category rows
                 ...displayCategories.map((cat, ci) => {
                 const rowKey = `${wi}-${ci}`;
-                const rowH = rowHeights[rowKey] || 42;
+                const isEmptyRow = visibleDays.every(di => getEventsForCell(week[di], cat).length === 0);
+                const rowH = rowHeights[rowKey] || (isEmptyRow ? 22 : 30);
 
                 return (
-                  <tr key={rowKey} className={ci === 0 ? 'gantt-week-start' : ''}>
+                  <tr key={rowKey} className={`${ci === 0 ? 'gantt-week-start' : ''} ${isEmptyRow ? 'gantt-row--empty' : ''}`}>
+                    <th scope="row" className="gantt-row-cat">{cat}</th>
                     {visibleDays.map((di, vi) => {
                       const date = week[di];
                       const isCurrentMonth = date.getMonth() === month;
@@ -798,7 +807,6 @@ export default function GanttChart() {
                           onDrop={event=>dropCalendar(event,date,cat)}
                           onClick={() => handleCellClick(date, cat)}
                         >
-                          <div className="gantt-cell-cat">{cat}</div>
                           {cellEvents.map(ev => (
                             <div
                               key={ev.id}
@@ -807,12 +815,12 @@ export default function GanttChart() {
                               onDragStart={event=>{event.stopPropagation();setTooltip(null);event.dataTransfer.setData('application/x-zoko-calendar',JSON.stringify({eventId:ev.id}));event.dataTransfer.effectAllowed='move';}}
                               {...bindCalendarMenu(date, cat, ev, event => handleEventClick(event, ev))}
                               className={`gantt-event ${ev.certainty === 'tentative' ? 'gantt-event--tentative' : ''} ${searchQuery.trim() ? (ev._searchMatch ? 'gantt-event--highlight' : 'gantt-event--dim') : ''}`}
-                              style={{ '--event-color': ev.color || PASTEL_COLORS[0] }}
+                              style={{ '--event-color': eventColor(ev, shownCategories) }}
                               onClick={e => handleEventClick(e, ev)}
                               onMouseEnter={e => handleMouseEnter(e, ev)}
                               onMouseLeave={handleMouseLeave}
                             >
-                              {canEditCalendar && <button className="calendar-touch-grip" type="button" aria-label={`גרירת ${ev.title}`} {...touchHandle({eventId:ev.id})}>⠿</button>}{ev.certainty === 'tentative' && <span className="gantt-event-tag">לא סגור</span>}{ev.title}
+                              {canEditCalendar && <button className="calendar-touch-grip" type="button" aria-label={`גרירת ${ev.title}`} {...touchHandle({eventId:ev.id})}>⠿</button>}{ev.certainty === 'tentative' && <span className="gantt-event-tag">לא סגור</span>}<span className="gantt-event-title">{ev.title}</span>
                             </div>
                           ))}
                           {isLastVisible && (
@@ -856,7 +864,7 @@ export default function GanttChart() {
           date={selectedDate}
           category={selectedCategory}
           categories={categories}
-          colors={PASTEL_COLORS}
+          colors={EVENT_SWATCHES}
           schoolId={schoolId}
           error={actionError}
           saving={saving}
@@ -870,6 +878,7 @@ export default function GanttChart() {
         <YearlyOverview
           year={year}
           schoolId={schoolId}
+          categories={shownCategories}
           onClose={() => setYearlyOpen(false)}
         />
       )}

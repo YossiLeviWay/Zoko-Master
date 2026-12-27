@@ -60,6 +60,7 @@ export default function StaffQuestions({ schoolId }) {
         <button className="btn btn-sm btn-primary" disabled={busy}>שליחה למחנכים</button>
         <button type="button" className="btn btn-sm btn-secondary" onClick={() => setForm(null)}>ביטול</button>
       </form>}
+      {!form && !mine.open.length && !board.length && <p className="open-items__message">אין כרגע שאלה פעילה.</p>}
       <ul className="open-items__list">
         {mine.open.map(item => (
           <li key={item.id} className="open-item">
