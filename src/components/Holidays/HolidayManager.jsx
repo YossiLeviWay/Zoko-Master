@@ -367,7 +367,6 @@ export default function HolidayManager() {
   }
 
   const canEdit = permissions.holidays_edit;
-  const activeColumnCount = Object.keys(columnData).length;
 
   return (
     <div className="page">
@@ -473,8 +472,8 @@ export default function HolidayManager() {
         {/* Column-based display by religion */}
         {filtered.length > 0 && (
           <div className="holidays-columns-wrap">
-          <div className="holidays-columns" style={{ gridTemplateColumns: `repeat(${activeColumnCount}, minmax(220px, 1fr))` }}>
-            {Object.entries(columnData).map(([type, items]) => {
+          <div className="holidays-columns" >
+            {Object.entries(columnData).filter(([, items]) => items.length > 0).map(([type, items]) => {
               const typeConfig = HOLIDAY_TYPES[type];
               const allSynced = items.length > 0 && items.every(h => isHolidaySynced(h));
               return (

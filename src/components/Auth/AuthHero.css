@@ -191,7 +191,7 @@
 
 /* Tablet and phone: the hero becomes a short banner above the form. */
 @media (max-width: 900px) {
-  .auth-page.auth-page--hero { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .auth-page.auth-page--hero { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .auth-hero { min-height: 0; gap: 1rem; padding: 1.5rem 1.25rem 1.75rem; }
   .auth-hero-body { margin: 0; }
   .auth-hero-title { font-size: 1.9rem; }
@@ -252,3 +252,4 @@
 @media (prefers-reduced-motion: reduce) {
   .auth-hero-body, .auth-hero-preview, .auth-hero-card, .auth-panel .auth-container { animation: none; }
 }
+@media (max-width: 480px) { .auth-panel .auth-container { padding: 1.25rem 1rem; box-sizing: border-box; } .auth-hero-lead { display: none; } }

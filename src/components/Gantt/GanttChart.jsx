@@ -1,5 +1,4 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
-import { eventsInSpan } from '../../utils/dashboardWidgets';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { db } from '../../firebase';
@@ -113,6 +112,7 @@ export default function GanttChart() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterCategory, setFilterCategory] = useState('all');
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [phoneGrid, setPhoneGrid] = useState(false);
   const viewMenuRef = useRef(null);
   useEffect(() => {
     if (!filtersOpen) return undefined;
@@ -581,7 +581,32 @@ export default function GanttChart() {
   const todayStamp = new Date();
   const focusDayKey = dateKey(nextVisibleDate(todayStamp, visibleDays));
   const todayKey = `${todayStamp.getFullYear()}-${String(todayStamp.getMonth() + 1).padStart(2, '0')}-${String(todayStamp.getDate()).padStart(2, '0')}`;
-  const agendaEvents = events.filter(isEventVisible);
+  // The phone list: every day of the shown month that has something in it.
+  const agendaQuery = searchQuery.trim().toLowerCase();
+  const agendaDays = weeks.flat()
+    .filter(date => date.getMonth() === month)
+    .map(date => ({
+      date,
+      key: dateKey(date),
+      holidays: getHolidaysForCell(date),
+      events: displayCategories
+        .flatMap(cat => getEventsForCell(date, cat).map(event => ({ event, cat })))
+        .filter(({ event }) => !agendaQuery || event._searchMatch),
+    }))
+    .filter(day => day.key === todayKey || day.events.length > 0 || (!agendaQuery && day.holidays.length > 0));
+  const pastDays = agendaQuery ? [] : agendaDays.filter(day => day.key < todayKey && year === todayStamp.getFullYear() && month === todayStamp.getMonth());
+  const renderAgendaDay = day => (
+    <section key={day.key} className={`gantt-agenda-day${day.key === todayKey ? ' is-today' : ''}`}>
+      <h2>{HEBREW_DAYS[day.date.getDay()]} {day.date.getDate()}.{day.date.getMonth() + 1}{day.key === todayKey && <span>היום</span>}</h2>
+      {day.holidays.map(holiday => <p key={holiday.id || holiday.name} className="gantt-agenda-holiday">{holiday.name}</p>)}
+      {day.events.map(({ event, cat }) => (
+        <button key={event.id} type="button" style={{ '--event-color': eventColor(event, shownCategories) }} onClick={clicked => handleEventClick(clicked, event)}>
+          <strong>{event.title}</strong><small>{cat}{event.certainty === 'tentative' ? ' · לא סגור' : ''}</small>
+        </button>
+      ))}
+      {day.events.length === 0 && day.holidays.length === 0 && <p>אין אירועים היום.</p>}
+    </section>
+  );
   return (
     <div className="gantt-page">
       <Header title="לוח שנה" onPermissions={() => setShowPermissionsPanel(true)} />
@@ -640,6 +665,7 @@ export default function GanttChart() {
               <span className="search-count">{searchMatchCount} תוצאות</span>
             )}
           </div>
+          <button type="button" className="gantt-yearly-btn gantt-phone-switch" onClick={() => { setPhoneGrid(value => !value); if (!phoneGrid && year === todayStamp.getFullYear() && month === todayStamp.getMonth()) setPendingTodayNavigation(true); }}>{phoneGrid ? 'רשימה' : 'לוח מלא'}</button>
           {canCreateCalendar && <button type="button" className="gantt-yearly-btn" onClick={() => handleCellClick(nextVisibleDate(new Date(), visibleDays), displayCategories[0] || '')}><Plus size={16} /> אירוע חדש</button>}
           <div className="gantt-view-menu" ref={viewMenuRef}>
             <button type="button" className={`gantt-yearly-btn${filtersOpen || myClassOnly || filterCategory !== 'all' ? ' is-on' : ''}`} onClick={() => setFiltersOpen(value => !value)} aria-expanded={filtersOpen}>
@@ -684,12 +710,11 @@ export default function GanttChart() {
         </div>
       )}
 
-      <div className="calendar-workspace">
-        <section className="gantt-mobile-agenda" aria-label="סדר היום">
-          <h2>היום</h2>
-          {eventsInSpan(agendaEvents, todayKey, 'today').map(event => <p key={event.id || event.title}>{event.title}{event.certainty === 'tentative' ? ' · לא סגור' : ''}</p>)}
-          <h2>השבוע</h2>
-          {eventsInSpan(agendaEvents, todayKey, 'week').map(event => <p key={`w-${event.id || event.title}`}>{String(event.date).slice(8, 10)}/{String(event.date).slice(5, 7)} {event.title}{event.certainty === 'tentative' ? ' · לא סגור' : ''}</p>)}
+      <div className="calendar-workspace" data-phone-view={phoneGrid ? 'grid' : 'list'}>
+        <section className="gantt-mobile-agenda" aria-label="אירועי החודש">
+          {pastDays.length > 0 && <details><summary>ימים קודמים החודש ({pastDays.length})</summary>{pastDays.map(renderAgendaDay)}</details>}
+          {agendaDays.filter(day => !pastDays.includes(day)).map(renderAgendaDay)}
+          {agendaDays.length === 0 && <p>{agendaQuery ? 'לא נמצאו אירועים בחודש הזה.' : 'אין אירועים בחודש הזה.'}</p>}
         </section>
       {bankOpen && <EventBank onClose={()=>setBankOpen(false)} touchHandle={touchHandle} templates={templates} onSave={saveTemplates} onUse={openTemplate} busy={saving} canManage={canEditCalendar}/>}
       <div className={`gantt-table-wrap${revealed ? '' : ' gantt-table-wrap--loading'}${seenBefore ? ' gantt-table-wrap--instant' : ''}`} ref={tableRef} aria-busy={!revealed}>

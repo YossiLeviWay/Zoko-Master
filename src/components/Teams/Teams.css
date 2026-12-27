@@ -66,6 +66,8 @@
   margin: 0 0 0.75rem;
 }
 
+.team-card-actions .icon-btn { width: auto; min-width: 32px; gap: .3rem; padding-inline: .45rem; white-space: nowrap; }
+
 /* Members */
 .team-members {
   border-top: 1px solid var(--color-surface-muted);

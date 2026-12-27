@@ -429,9 +429,10 @@
 
 .holidays-columns {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
   gap: 1rem;
   margin-top: 0.5rem;
-  min-width: max-content;
 }
 
 .holidays-column {

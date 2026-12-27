@@ -1,5 +1,6 @@
 .settings-container {
-  max-width: 600px;
+  max-width: 760px;
+  margin-inline: auto;
   display: flex;
   flex-direction: column;
   gap: 1rem;

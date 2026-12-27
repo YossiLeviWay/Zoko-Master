@@ -255,3 +255,15 @@
 .attendance-quickbar { gap: .3rem; margin-top: 0; padding-block: .4rem; border-radius: 0; border-width: 1px 0 0; box-shadow: none; }
 .attendance-quickbar button { min-height: 34px; padding: 0 .6rem; border-width: 1.5px; font-size: .84rem; }
 .attendance-quickbar small { color: #46535f; }
+/* Phone: class, search and tools share two short lines so the pupils start near the top. */
+@media (max-width: 760px) {
+  .attendance-toolbar { flex-flow: row wrap; align-items: center; gap: .35rem .6rem; }
+  .attendance-toolbar > div:first-child { flex: 1 1 100%; flex-direction: row; align-items: baseline; gap: .5rem; }
+  .attendance-toolbar-actions { flex: 1 1 100%; flex-direction: row; align-items: center; gap: .35rem; }
+  .attendance-search { flex: 1 1 0; min-width: 0; }
+  .attendance-search > span { display: none; }
+  .attendance-search input { width: 100%; min-width: 0; box-sizing: border-box; }
+  .attendance-toolbar-actions .btn { flex: 0 0 auto; padding-inline: .55rem; white-space: nowrap; }
+  .attendance-day-head { padding: .3rem .5rem; }
+}
+@media (max-width: 480px) { .attendance-save-state:not(.attendance-save-state--saving):not(.attendance-save-state--error) { display: none; } }

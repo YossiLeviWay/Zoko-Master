@@ -18,7 +18,7 @@ function ScopedImportReport({ uid, schoolId }) {
   const [report, setReport] = useState(null), [error, setError] = useState('');
   useEffect(() => {
     let active = true; setReport(null); setError('');
-    if (!/^[\w-]{1,128}$/.test(runId || '') || !Number.isInteger(revision) || revision < 1) { setError('קישור הדוח אינו תקין.'); return; }
+    if (!/^[\w-]{1,128}$/.test(runId || '') || !Number.isInteger(revision) || revision < 1) { setError('דוח ייבוא נפתח מתוך השיחה עם זוקי, אחרי שמאשרים ייבוא.'); return; }
     async function load() {
       const root = `users/${uid}/zokiPilot/${schoolId}/proposals/${runId}`;
       const header = await getDoc(doc(db, `${root}/revisions/${revision}`)); if (!active) return;

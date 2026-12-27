@@ -357,7 +357,7 @@ export default function AttendanceSheetEditor({ file, schoolId, actor, permissio
       <div className="attendance-toolbar">
         <div><strong>{file.className}</strong><span>{file.academicYear}{file.academicYearRange ? ` (${file.academicYearRange})` : ''} · {file.dateRange?.start}–{file.dateRange?.end}</span></div>
         <div className="attendance-toolbar-actions">
-          <label className="attendance-search">חיפוש תלמיד<input value={search} onChange={event => setSearch(event.target.value)} /></label>
+          <label className="attendance-search"><span>חיפוש תלמיד</span><input value={search} placeholder="חיפוש תלמיד" aria-label="חיפוש תלמיד" onChange={event => setSearch(event.target.value)} /></label>
           {canAddStudents && classItem?.id && <button className="btn btn-secondary btn-sm" onClick={() => setAddOpen(true)}><UserPlus size={14} /> הוספת תלמיד</button>}
           <button className="btn btn-secondary btn-sm" onClick={() => setShowLegend(previous => !previous)}><Settings2 size={14} /> מקראה</button>
           <span className={`attendance-save-state attendance-save-state--${saveState}`}><Save size={13} /> {saveState === 'saving' ? 'שומר…' : saveState === 'error' ? 'שגיאה' : 'נשמר'}</span>

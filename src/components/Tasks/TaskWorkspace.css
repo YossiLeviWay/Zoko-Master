@@ -27,3 +27,5 @@
 .tw-page .tw-arrows button{width:var(--control-height);min-height:var(--control-height);padding:0;border-radius:var(--control-radius);color:var(--color-primary-text)}
 .tw-page .tw-toolbar select,.tw-page .tw-mobile-picker{min-height:var(--control-height);border-radius:var(--control-radius);font-size:.84rem}
 .tw-assign{margin:0}.tw-assign p{margin:0 0 .4rem;font-size:.8rem;color:var(--tw-muted)}
+/* The lists share the whole width; they scroll sideways only when there really are too many. */
+@media(min-width:768px){.tw-main{padding:14px 20px}.tw-head{margin-bottom:12px}.tw-toolbar{margin-bottom:12px}.tw-lane{flex:1 0 250px;max-width:460px;max-height:calc(100dvh - 215px)}.tw-lane-head{padding:14px 16px 10px}}
