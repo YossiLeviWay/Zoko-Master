@@ -95,3 +95,9 @@ few menus and little text, high contrast, mobile friendly, and a beginner-teache
 ## Commands
 `npm run test:unit` · `npm run build` · `npx eslint src worker tests` · `(cd functions && npx eslint src)` ·
 `PERSONA_SMOKE=1 PERSONA_OPEN_RULES=1 ./scripts/persona/run.sh`
+
+## Zoki starts the conversation (role map)
+
+- `worker/src/roleMap.js`: who fills each role (`functions/src/schoolRoleCatalog.js`) and which topics belong to whom. Stored by the Worker only, in `schoolBrain/{schoolId}/meta/roleMap`; duty answers in `schoolBrain/{schoolId}/roleChecks`. Endpoint `/v1/zoki/roles`. Only the principal writes it, and it never grants a permission. It is also part of every Zoki turn.
+- `src/components/Zoki/ZokiGreeting.jsx` + `src/utils/zokiGreeting.js`: the questions on sign-in, one at a time: due tasks, the principal's recurring questions, the duties of the person's own role; for the principal also empty roles and tasks without an owner. Level 0 in "כמה זוקי יוזם" turns it off; in quiet hours staff see only the dot.
+- A new task without an owner is announced with `announceTask`; Zoki suggests the person by role, taught topic or class, or asks. The principal corrects everything in ⋯ → "סנכרון והגדרות" → "מי אחראי על מה".

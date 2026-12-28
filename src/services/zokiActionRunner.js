@@ -370,7 +370,7 @@ async function perform(card, context, io) {
     return { saved: true, text: `המקרא עודכן ב־${sheets.length} דפי נוכחות.` };
   }
   if (card.tool === 'create_personal_task') {
-    const created = await io.createPersonalTask({ db: io.db, schoolId, user: actor, input: fields, requestId: card.requestId });
+    const created = await io.createPersonalTask({ db: io.db, schoolId, user: actor, input: fields, askWho: false, requestId: card.requestId });
     return { saved: true, text: 'המשימה האישית נשמרה.', undo: undoCreated(card, 'personal_task', created?.id || `quick_${card.requestId}`) };
   }
   if (card.tool === 'create_school_task' || card.tool === 'create_follow_up') {

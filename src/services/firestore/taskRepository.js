@@ -18,6 +18,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { schoolCollection, schoolDoc } from './paths.js';
+import { announceTask } from '../../utils/zokiGreeting.js';
 
 export const TASK_SCOPES = Object.freeze({
   PERSONAL: 'personal',
@@ -181,6 +182,11 @@ function personalTasksCollection(db, uid) {
   return collection(db, 'users', uid, 'personalTasks');
 }
 
+// The rules let a person list their own tasks only when the query itself says they are their own.
+function personalTasksQuery(db, uid, schoolId) {
+  return query(personalTasksCollection(db, uid), where('schoolId', '==', schoolId), where('scope', '==', TASK_SCOPES.PERSONAL), where('ownerId', '==', uid), where('createdBy', '==', uid));
+}
+
 function personalTaskDoc(db, uid, taskId) {
   return doc(db, 'users', uid, 'personalTasks', taskId);
 }
@@ -229,7 +235,7 @@ function subscribeToQuerySet(queryEntries, normalize, onData, onError) {
 export function subscribePersonalTasks({ db, uid, schoolId, onData, onError }) {
   if (!uid || !schoolId) return () => undefined;
   return subscribeToQuerySet(
-    [{ query: query(personalTasksCollection(db, uid), where('schoolId', '==', schoolId)), storageMode: 'personal' }],
+    [{ query: personalTasksQuery(db, uid, schoolId), storageMode: 'personal' }],
     normalizePersonalTask,
     onData,
     onError,
@@ -295,7 +301,7 @@ export async function listVisibleTasks({ db, schoolId, uid, teamIds = [] }) {
   const [legacy, nested, personal] = await Promise.all([
     read(collection(db, `tasks_${schoolId}`), 'legacy'),
     read(schoolCollection(db, schoolId, 'tasks', 'nested'), 'nested'),
-    uid ? getDocs(query(personalTasksCollection(db, uid), where('schoolId', '==', schoolId)))
+    uid ? getDocs(personalTasksQuery(db, uid, schoolId))
       .then(snap => snap.docs.map(item => normalizePersonalTask({ ...item.data(), id: item.id }))).catch(() => []) : [],
   ]);
   // The same id in both places is one task; the newer place wins, as on the tasks screen.
@@ -389,7 +395,7 @@ function editableFields(input) {
   };
 }
 
-export async function createPersonalTask({ db, schoolId, user, input, requestId }) {
+export async function createPersonalTask({ db, schoolId, user, input, requestId, askWho = true }) {
   if (!user?.uid || !schoolId || !input.title?.trim()) throw new Error('Invalid personal task');
   const data = {
     ...editableFields(input),
@@ -406,7 +412,9 @@ export async function createPersonalTask({ db, schoolId, user, input, requestId 
     updatedAt: serverTimestamp(),
     ...(input.sourceTaskId ? { sourceTaskId: input.sourceTaskId } : {}),
   };
-  if (!requestId) return addDoc(personalTasksCollection(db, user.uid), data);
+  // `askWho: false`: the person already said the task is their own.
+  const announce = ref => { if (askWho) announceTask(schoolId, ref.id); return ref; };
+  if (!requestId) return announce(await addDoc(personalTasksCollection(db, user.uid), data));
   if (!/^[\w-]{1,128}$/.test(requestId)) throw new Error('Invalid request');
   const ref = doc(personalTasksCollection(db, user.uid), `quick_${requestId}`);
   // A retry targets the same document. Rules reject resetting creation fields;
@@ -417,7 +425,7 @@ export async function createPersonalTask({ db, schoolId, user, input, requestId 
     const saved = existing?.data();
     if (!saved || saved.ownerId !== user.uid || saved.schoolId !== schoolId || saved.title !== data.title) throw error;
   }
-  return ref;
+  return announce(ref);
 }
 
 export async function createOrganizationTask({ db, schoolId, user, input }) {
@@ -433,7 +441,7 @@ export async function createOrganizationTask({ db, schoolId, user, input }) {
     ...safeIdList(input.partnerIds),
     ...safeIdList(input.informedIds),
   ])].slice(0, 50);
-  return addDoc(schoolCollection(db, schoolId, 'tasks'), {
+  const created = await addDoc(schoolCollection(db, schoolId, 'tasks'), {
     ...editableFields(input),
     scope,
     schoolId,
@@ -451,6 +459,8 @@ export async function createOrganizationTask({ db, schoolId, user, input }) {
     updatedAt: serverTimestamp(),
     ...(input.sourceTaskId ? { sourceTaskId: input.sourceTaskId } : {}),
   });
+  if (!assigneeIds.length && !teamId) announceTask(schoolId, created.id);
+  return created;
 }
 
 export async function updateTask({ db, schoolId, uid, task, input }) {

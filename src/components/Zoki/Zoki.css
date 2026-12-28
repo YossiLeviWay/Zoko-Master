@@ -218,3 +218,29 @@
 .zoki-brain-body input, .zoki-brain-body textarea, .zoki-brain-body select, .zoki-drive-sync details { border-color: #94808a; }
 .zoki-brain-body section { display: grid; gap: .45rem; padding-block: .9rem; border-bottom: 1px solid #e3d6db; }
 .zoki-brain-body section > button { justify-self: start; }
+
+/* Zoki's opening question: a small bubble beside his button, or a strip above the text box in his window. */
+.zoki-greeting { position: fixed; left: 1.35rem; bottom: 7.4rem; z-index: 41; width: min(340px, calc(100vw - 1.5rem)); padding: .7rem .85rem .85rem; border: 1px solid #dcc3cd; border-radius: 18px 18px 18px 4px; background: #fff; color: #2f2027; box-shadow: 0 14px 36px rgba(35, 20, 27, .24); }
+.zoki-greeting > header { display: flex; align-items: center; gap: .5rem; }
+.zoki-greeting > header img { width: 28px; height: 28px; object-fit: contain; }
+.zoki-greeting > header strong { flex: 1; min-width: 0; color: #870335; font-size: .95rem; }
+.zoki-greeting > header span { color: #6b4c59; font-size: .8rem; }
+.zoki-greeting > header button { display: grid; place-items: center; width: 44px; height: 44px; margin: -.45rem; border: 0; border-radius: 10px; background: none; color: #6b4c59; cursor: pointer; }
+.zoki-greeting__body { display: grid; gap: .55rem; margin-top: .35rem; }
+.zoki-greeting__body p { margin: 0; font-size: .95rem; line-height: 1.5; overflow-wrap: anywhere; }
+.zoki-greeting__body .zoki-greeting__note { color: #14663a; font-size: .85rem; }
+.zoki-greeting__body small { color: #6b4c59; font-size: .78rem; }
+.zoki-greeting__body > div { display: flex; flex-wrap: wrap; gap: .4rem; }
+.zoki-greeting__body .btn { min-height: 44px; }
+.zoki-greeting__body select, .zoki-greeting__body input { box-sizing: border-box; width: 100%; min-height: 44px; padding: .4rem .7rem; border: 1px solid #b9a3ac; border-radius: 10px; background: #fff; color: inherit; font: inherit; font-size: 1rem; }
+.zoki-greeting--inline { position: static; width: auto; max-height: min(270px, 40vh); margin: 0 .8rem .4rem; overflow-y: auto; border-radius: 14px; background: #fffaf8; box-shadow: none; }
+.zoki-page .zoki-greeting--inline { margin-inline: var(--zoki-side); }
+.zoki-chat:has(> .zoki-greeting--inline) { grid-template-rows: minmax(0, 1fr) auto auto; }
+.zoki-role-map summary { min-height: 44px; display: flex; align-items: center; gap: .35rem; cursor: pointer; }
+.zoki-role-map ul { display: grid; gap: .35rem; margin: .4rem 0 .8rem; padding: 0; list-style: none; }
+.zoki-role-map li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding-block: .3rem; border-bottom: 1px solid #f0e4e9; }
+.zoki-role-map li > span:first-child { flex: 1 1 10rem; font-size: .92rem; }
+.zoki-role-map__person { display: inline-flex; align-items: center; gap: .1rem; padding-inline-start: .7rem; border-radius: 999px; background: #f6ecef; font-size: .9rem; }
+.zoki-brain-body .zoki-role-map__person button:not(.btn) { min-width: 44px; margin: 0; padding: 0; border: 0; background: none; }
+.zoki-role-map select { flex: 0 1 11rem; }
+@media (max-width: 768px) { .zoki-greeting:not(.zoki-greeting--inline) { left: .75rem; bottom: 4.6rem; } }

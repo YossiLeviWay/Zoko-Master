@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { zokiRequest } from '../../services/zokiAgentService.js';
 import ZokiActivitySettings from './ZokiActivitySettings.jsx';
 import DriveSyncSettings from './DriveSyncSettings.jsx';
+import ZokiRoleMap from './ZokiRoleMap.jsx';
 import { clearPersonalBrain, isZokiClaudeConfigured, readPersonalBrain } from '../../services/zokiClaudeService.js';
 
 export default function ZokiPersonalSettings({ schoolId, manager = false, onClose }) {
@@ -57,6 +58,7 @@ export default function ZokiPersonalSettings({ schoolId, manager = false, onClos
     <header><h2>{manager ? 'סנכרון והגדרות' : 'מה זוקי זוכר עליי'}</h2><button type="button" autoFocus onClick={onClose} aria-label="סגירת ההגדרות וחזרה לשיחה">חזרה לשיחה</button></header>
     <div className="zoki-brain-body">
       {manager && isZokiClaudeConfigured() && <DriveSyncSettings schoolId={schoolId} />}
+      {manager && isZokiClaudeConfigured() && <ZokiRoleMap schoolId={schoolId} />}
       {manager && <ZokiActivitySettings schoolId={schoolId} />}
       {manager && <section><h3>הגדרות שימוש למוסד</h3><label>שאלות למורה בדקה בממשק<input type="number" min="1" max="20" value={limit} onChange={event => setLimit(event.target.value)} /></label><button disabled={busy || !profile} onClick={saveLimit}>שמירת המגבלה</button><p>{import.meta.env.VITE_ZOKI_PROVIDER === 'worker' ? 'זו מגבלת שימוש בממשק בלבד. מכסת Claude היומית נאכפת בשירות של זוקי, לא במסוף Google Cloud.' : 'זו מגבלת שימוש בממשק, ולא תקרת תקציב מחייבת. ההגבלה הנאכפת בשירות של Google אחידה לכל המשתמשים ומוגדרת במסוף Google Cloud.'}</p></section>}
       {profile && <>

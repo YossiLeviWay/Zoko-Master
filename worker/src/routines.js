@@ -42,12 +42,12 @@ export function boardOf({ routines, answers, classes, users, today }) {
   });
 }
 
-const schoolClasses = async (store, schoolId) => { const legacy = await store.query(`classes_${schoolId}`); return legacy.length ? legacy : store.query(`schools/${schoolId}/classes`); };
-async function schoolUsers(store, schoolId) {
+export const schoolClasses = async (store, schoolId) => { const legacy = await store.query(`classes_${schoolId}`); return legacy.length ? legacy : store.query(`schools/${schoolId}/classes`); };
+export async function schoolUsers(store, schoolId) {
   const lists = await Promise.all([store.query('users', [['schoolId', 'EQUAL', schoolId]]), store.query('users', [['schoolIds', 'ARRAY_CONTAINS', schoolId]])]);
   return [...new Map(lists.flat().map(item => [item.id, item])).values()].filter(item => !['disabled', 'pending', 'deleting'].includes(item.accountStatus));
 }
-const notify = (store, { id, uid, schoolId, title, body, link = '/', type = 'task' }) => store.write(`notifications/${id}`, { userId: uid, schoolId, title, body, link, type, read: false }, { stamps: ['createdAt'] });
+export const notify = (store, { id, uid, schoolId, title, body, link = '/', type = 'task' }) => store.write(`notifications/${id}`, { userId: uid, schoolId, title, body, link, type, read: false }, { stamps: ['createdAt'] });
 
 // "Yes, I called": the contact is written on the last school day's absences that have none yet, in the teacher's own classes.
 // Only the fact of contact is kept, in the same words the dashboard button uses.

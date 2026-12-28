@@ -2,6 +2,7 @@ import { Component, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import zokiAvatar from '../../assets/zoki-avatar-minimal.svg';
+import ZokiGreeting from './ZokiGreeting.jsx';
 import ZokiPage from './ZokiPage.jsx';
 import './Zoki.css';
 
@@ -38,6 +39,7 @@ export default function ZokiLauncher() {
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [unread, setUnread] = useState(false);
+  const [waiting, setWaiting] = useState(0);
   const launcher = useRef(null);
   const wasOpen = useRef(false);
   useEffect(() => {
@@ -48,12 +50,13 @@ export default function ZokiLauncher() {
   if (pathname === '/zoki' || isPlatformAdmin() || isPending() || !(selectedSchool || userData?.schoolId)) return null;
   const show = () => { setLoaded(true); setOpen(true); setUnread(false); };
   const minimize = () => setOpen(false);
-  const label = unread ? 'פתיחת זוקי, יש תשובה חדשה' : 'פתיחת זוקי';
+  const label = unread ? 'פתיחת זוקי, יש תשובה חדשה' : waiting ? 'פתיחת זוקי, יש לו שאלה' : 'פתיחת זוקי';
   return <>
     {loaded && <ZokiPanelErrorBoundary onClose={() => { setOpen(false); setLoaded(false); }}><ZokiPage embedded open={open} onMinimize={minimize} onAnswer={() => { if (!open) setUnread(true); }} /></ZokiPanelErrorBoundary>}
+    {!open && <ZokiGreeting onCount={setWaiting} />}
     {!open && <button ref={launcher} type="button" className="zoki-launcher" onClick={show} aria-label={label} title={label}>
       <img src={zokiAvatar} alt="" />
-      {unread && <span className="zoki-unread" aria-hidden="true" />}
+      {(unread || waiting > 0) && <span className="zoki-unread" aria-hidden="true" />}
     </button>}
     <span className="zoki-sr-only" role="status">{unread && !open ? 'זוקי ענה' : ''}</span>
   </>;

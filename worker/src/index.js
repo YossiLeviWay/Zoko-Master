@@ -23,6 +23,7 @@ import { pingSync, runNow, saveSync, syncStatus } from './driveSync/api.js';
 import { israelToday, syncSchool } from './driveSync/run.js';
 import { createSheets } from './driveSync/sheetsApi.js';
 import { createStore } from './driveSync/store.js';
+import { handleRoleMap, mapText, readRoleMap, rolesOf } from './roleMap.js';
 import { handleRoutines, messagePrincipal } from './routines.js';
 import { SNAPSHOT_TTL_MS, buildPersonalContext, buildPersonalSnapshot, buildReflectionRequest, compactPersonalContext, emptyProfile, mergeLearnedProfile, profileIsEmpty, profileText, sanitizeProfile, snapshotText } from './personalBrain.js';
 
@@ -927,7 +928,10 @@ async function handle(request, env, ctx) {
 
   if (url.pathname === '/v1/zoki/turn' && request.method === 'POST') {
     // The role comes from the user's stored access profile, never from the request.
-    const roleId = actor.accessProfile?.presetId || (actor.manager ? 'pedagogical_coordinator' : '');
+    // Someone without one is known by the role the principal wrote in the school's role map. The map never adds a permission.
+    const roleMap = adminReady(env) && /^[\w-]{1,128}$/u.test(schoolId)
+      ? await readRoleMap(syncTools(env).store, schoolId).then(item => item.map).catch(() => null) : null;
+    const roleId = actor.accessProfile?.presetId || (actor.manager ? 'pedagogical_coordinator' : (roleMap && rolesOf(roleMap, actor.uid)[0]) || '');
     const profile = roleAgentProfile(roleId) || roleAgentProfile('secretary');
     // ZOKI_PROVIDER: "local" = school model only, "claude" = Claude only, anything else = Claude first, school model as the fallback.
     const usage = await chargeUsage(env, actor, schoolId);
@@ -947,12 +951,13 @@ async function handle(request, env, ctx) {
     const claudeWanted = Boolean(env.ANTHROPIC_API_KEY) && env.ZOKI_PROVIDER !== 'local';
     // Past the user's own Claude allowance (or when Claude is down or out of credit) the answer comes from the school model.
     const claudeAllowed = claudeWanted && (claudeOnly || usage.used <= claudeLimitFor(actor.role, env));
-    const [schoolContext, personal, passages] = await Promise.all([
+    const [schoolKnowledge, personal, passages] = await Promise.all([
       schoolContextFor(request, env, schoolId, actor, lastQuestion, held, ctx),
       personalBrainFor(env, actor, schoolId, { ctx }),
       // Regulations that match the question are read from the library before the model answers: one model call, with sources.
       searchLibrary(env, [earlierQuestion.slice(0, 200), lastQuestion].filter(Boolean).join('\n')).catch(error => { console.error('zoki-library-failed', String(error?.message || error).slice(0, 160)); return []; }),
     ]);
+    const schoolContext = [roleMap ? mapText(roleMap, { uid: actor.uid, manager: actor.manager }) : '', schoolKnowledge].filter(Boolean).join('\n\n');
     const library = libraryContext(passages);
     if (claudeAllowed) {
       try {
@@ -1012,7 +1017,7 @@ async function handle(request, env, ctx) {
     throw new Error('agent-not-configured');
   }
   // The two-way sync with the school's Google Sheets. The settings and the reports are the principal's only.
-  if (url.pathname.startsWith('/v1/drive-sync') || url.pathname === '/v1/routines' || url.pathname === '/v1/principal-message') {
+  if (url.pathname.startsWith('/v1/drive-sync') || url.pathname === '/v1/routines' || url.pathname === '/v1/zoki/roles' || url.pathname === '/v1/principal-message') {
     if (request.method !== 'POST') throw new Error('not-found');
     if (!adminReady(env)) throw new Error('agent-not-configured');
     if (!/^[\w-]{1,128}$/u.test(schoolId)) throw new Error('invalid-argument');
@@ -1027,6 +1032,7 @@ async function handle(request, env, ctx) {
       if (result.recorded) await ping(false);
       return json(result, 200, cors(request, env));
     }
+    if (url.pathname === '/v1/zoki/roles') return json(await handleRoleMap({ ...tools, actor, body, today: israelToday(Date.now()) }), 200, cors(request, env));
     if (url.pathname === '/v1/principal-message') return json(await messagePrincipal({ ...tools, actor, body }), 200, cors(request, env));
     if (url.pathname === '/v1/drive-sync/ping') { await ping(body.structure === true); return json({ ok: true }, 200, cors(request, env)); }
     if (!actor.manager) throw new Error('permission-denied');

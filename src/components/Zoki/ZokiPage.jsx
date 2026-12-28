@@ -36,6 +36,8 @@ import { createVeil } from '../../services/zokiPseudonyms.js';
 import { askRoleAgent } from '../../services/zokiClaudeService.js';
 import { runZokiAction } from '../../services/zokiActionRunner.js';
 import { labelCard, resolveZokiProposal } from '../../services/zokiNameResolver.js';
+import { suggestOwner } from '../../services/zokiOwnerSuggestion.js';
+import ZokiGreeting from './ZokiGreeting.jsx';
 import { attendanceDateKey, findClass, isGroupAttendanceRequest, loadClassSheet, missingQuestion, parseGroupAttendance, summarizeGroup } from '../../utils/zokiGroupAttendance.js';
 import { DEFAULT_ATTENDANCE_LEGEND } from '../../utils/attendance.js';
 
@@ -565,6 +567,7 @@ function ScopedZokiPage({ embedded = false, open = true, onMinimize = () => unde
       for (const proposal of proposed) {
         const resolved = await resolveZokiProposal(proposal, { schoolId, uid: currentUser.uid, students: accessibleStudents }).catch(() => ({ error: 'לא הצלחתי לקרוא את הרשומות כדי לזהות את השם. נסו שוב.' }));
         if (resolved.error) { problems.push(proposed.length > 1 && proposal.input?.title ? `${proposal.input.title}: ${resolved.error}` : resolved.error); continue; }
+        if (canManage) await suggestOwner(schoolId, resolved);
         const card = labelCard(prepareZokiAction(resolved.proposal, { permissions, manager: canManage, actorId: currentUser.uid }), resolved.labels);
         // A list is read and shown right away, in the browser only. It is kept out of what is sent to the model.
         if (card?.allowed && card.tool === 'list_class_students') {
@@ -1330,6 +1333,7 @@ function ScopedZokiPage({ embedded = false, open = true, onMinimize = () => unde
           {loading && !messages.some(message => message.streaming) && <article className="zoki-message zoki-message--zoki"><img src={zokiAvatar} alt="" /><div><p>{waitLabel}</p><div className="zoki-thinking"><span /><span /><span /></div></div></article>}
           <div ref={endRef} />
         </div>
+        {open && !personalOpen && !brainOpen && <ZokiGreeting inline />}
         <form className="zoki-composer" onSubmit={event => { event.preventDefault(); submitQuestion(); }}><textarea id="zoki-question" aria-label="כתיבה לעוזר" value={question} onChange={event => setQuestion(event.target.value)} maxLength={2000} rows={embedded && floating.phone ? 1 : 2} placeholder="כתבו כאן…" onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submitQuestion(); } }} /><button type="submit" disabled={loading || question.trim().length < 2} aria-label="שליחה"><Send size={19} /></button></form>
     {personalOpen && <ZokiPersonalSettings key={schoolId} schoolId={schoolId} manager={canManage} onClose={() => closePanel(setPersonalOpen)} />}
     {brainOpen && <div className="zoki-brain-overlay"><aside className="zoki-brain-panel" role="dialog" aria-labelledby="zoki-brain-title">
